@@ -212,8 +212,8 @@ export async function startGPU(container){
     const v=(9+Math.random()*9)*(1+lamp.boost);arc.ribbon.material.color.setRGB(tint.r*v*.85,tint.g*v*.9,tint.b*v);
   }
   function updateArcs(o,dt,paused){
-    const reach=.9+lamp.boost*1.6;
-    if(!paused&&Math.random()<dt*(1.1+lamp.boost*9)){
+    const charge=lamp.charge||0,reach=.9+lamp.boost*1.6+charge*1.8;
+    if(!paused&&Math.random()<dt*(1.1+lamp.boost*9+charge*10)){
       const free=arcs.find(a=>a.life<=0);
       if(free){
         let best=null,bd=reach;
@@ -270,20 +270,21 @@ export async function startGPU(container){
     for(let i=0;i<balls.length;i++){const b=balls[i];size.setScalar(b.r);pos.set(b.x,b.y,b.z);rot.set(b.qx,b.qy,b.qz,b.qw);m.compose(pos,rot,size);mesh.setMatrixAt(i,m)}
     mesh.instanceMatrix.needsUpdate=true;
 
-    const boost=lamp.boost,x=lamp.x,y=lamp.y,z=lamp.z+.18;
+    const boost=lamp.boost,x=lamp.x,y=lamp.y,z=lamp.z+.18,charge=lamp.charge||0;
+    if(lamp.flare){flash=Math.min(2.5,flash+lamp.flare*2.2);lamp.flare=0}
     tint.copy(REST).lerp(HOT,Math.min(1,boost*1.3));
     // Plasma is never perfectly steady: a faint, fast flicker makes every shadow shimmer.
     const s=now/1000,flicker=1+.045*Math.sin(s*31.7)*Math.sin(s*17.3+1.3)+.025*Math.sin(s*53.1+.7)+(Math.random()-.5)*.03;
     updateArcs(orb.position.set(x,y,z),Math.min(.05,dt/1000),paused);
-    light.position.set(x,y,z);light.color.copy(tint);light.intensity=260*(1+3*boost)*flicker*(1+flash*.6);
+    light.position.set(x,y,z);light.color.copy(tint);light.intensity=260*(1+3*boost)*flicker*(1+flash*.6)*(1-.5*charge);
     envLight.position.copy(light.position);envLight.color.copy(tint);envLight.intensity=light.intensity;
-    orb.scale.setScalar((1+boost*.3)*(1+(flicker-1)*.5));
-    uHeat.value=boost+flash*.35;uTint.value.copy(tint);
+    orb.scale.setScalar((1+boost*.3)*(1+(flicker-1)*.5)*(1-.3*charge));
+    uHeat.value=boost+flash*.35+charge*.9;uTint.value.copy(tint);
     halo.position.set(x,y,z);halo.scale.setScalar(7.5+boost*4);
     const hv=.6*(1+1.2*boost)*flicker*(1+flash*.5);halo.material.color.setRGB(tint.r*hv,tint.g*hv,tint.b*hv);
     corona.position.set(x,y,z);corona.scale.setScalar((2+boost*1.3)*flicker);
     const cv=1.9*(1+1.3*boost)*flicker;corona.material.color.setRGB(tint.r*cv,tint.g*cv,tint.b*cv);
-    tendrils.position.set(x,y,z);tendrils.scale.setScalar(3.3+boost*2.4);
+    tendrils.position.set(x,y,z);tendrils.scale.setScalar((3.3+boost*2.4)*(1-.3*charge));
     streak.position.set(x,y,z);streak.scale.set(5+boost*8,.16,1);
     streak.material.color.setRGB(tint.r*(.35+boost*.9),tint.g*(.35+boost*.9),tint.b*(.4+boost*.9));
 

@@ -9,10 +9,23 @@ The room opens in zero gravity. Switch **Gravity** on and watch the spheres boun
 | Control | Action |
 | --- | --- |
 | Mouse or one-finger drag | Move the light. Faster passes impart more momentum. |
+| **Hands** button or H | Steer the light with your hand through the camera. |
+| Hold C | Charge the light, gathering the spheres. Release to blast them outward. |
 | Arrow keys | Move the light with the keyboard. |
 | G | Toggle gravity. |
 | Space | Pause or resume the simulation. |
 | R | Restore the opening arrangement. |
+
+## Hand control
+
+Switch on **Hands** and the camera follows your hand. Video stays on your device. The hand tracker (Google's MediaPipe) downloads the first time you switch it on, so that step needs a connection.
+
+- **Steer** with your palm. The light follows it, and fast sweeps flare the light and scatter the spheres.
+- **Reach toward the screen** to push the light deeper into the chamber, and pull back to bring it forward.
+- **Make a fist** to charge the light. It dims and draws the spheres into a slow swirl around it.
+- **Open your hand** to release a blast that throws them outward. The longer the charge, the bigger the blast.
+
+A small preview in the corner shows what the camera sees. Add `?handsim` to the address to drive the light with a simulated hand for testing.
 
 ## Run locally
 

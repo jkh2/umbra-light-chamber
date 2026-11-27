@@ -1,10 +1,13 @@
-import {balls,lamp,eye,fov,depth,setBounds,bounds,reset,step,sweep} from './physics.js';
+import {balls,lamp,eye,fov,depth,setBounds,bounds,reset,step,sweep,attract,burst,shove} from './physics.js';
+import {createHands} from './hands.js';
 import {steelSprite,drawBrushing} from './optics.js';
 const $=id=>document.getElementById(id),canvas=$('scene'),ctx=canvas.getContext('2d',{alpha:false}),steel=Array.from({length:12},(_,i)=>steelSprite((i-5.5)*.095));
 const glint=document.createElement("canvas");glint.width=glint.height=32;
 const gc=glint.getContext("2d"),glowMap=gc.createRadialGradient(16,16,0,16,16,16);
 glowMap.addColorStop(0,"#fffaf0");glowMap.addColorStop(.32,"#fff0d39e");glowMap.addColorStop(1,"#fff2c600");gc.fillStyle=glowMap;gc.fillRect(0,0,32,32);
 let motionTarget=0, lastMovement=-Infinity;
+const HOME_Z=1.6;
+let keyCharge=false,handWasPresent=false;
 let width=0,height=0,pixelRatio=1,gpu=null,gravity=false,paused=false,priorTime=0,acc=0;
 function resize(){
   width=innerWidth;height=innerHeight;pixelRatio=Math.min(devicePixelRatio,1.6);
@@ -74,6 +77,7 @@ function frame(ms){
   if(ms-lastMovement>70)motionTarget=0;
   const response=motionTarget>lamp.boost?17:4.5;
   lamp.boost+=(motionTarget-lamp.boost)*(1-Math.exp(-dt*response));
+  steerByHand(dt);chargeAndRelease(dt);
   if(!paused){acc+=dt;while(acc>=1/90){step(1/90,gravity);acc-=1/90}}
   if(gpu){try{gpu.render(width,height,paused)}catch(error){console.warn('GPU renderer stopped:',error);gpu=null;$('stage').replaceChildren();document.documentElement.dataset.renderer='Canvas'}}
   if(!gpu){
@@ -110,7 +114,60 @@ if(!document.fullscreenEnabled)$('fullscreen').disabled=true;
 $('fullscreen').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch{say('Fullscreen unavailable')}};
 document.addEventListener('fullscreenchange',()=>{$('fullscreen').setAttribute('aria-label',document.fullscreenElement?'Exit fullscreen':'Enter fullscreen')});
 if(matchMedia('(pointer: coarse)').matches)$('hint').textContent='Swipe the light through the spheres.';
+const defaultHint=$('hint').textContent;
+
+// ---- Hands ----
+const hands=createHands({video:$('handvideo'),overlay:$('handlines'),onStatus:(msg,isError)=>{
+  if(msg==='ready'){$('hint').textContent='Steer with your palm. Reach toward the screen to go deeper. Make a fist to charge, open your hand to release.';say('Hand control on');return}
+  $('hint').textContent=msg;if(isError){say(msg);setHandsUI(false)}
+}});
+function setHandsUI(on){document.documentElement.dataset.hands=on?'on':'off';$('hands').setAttribute('aria-checked',on);if(!on)$('hint').textContent=defaultHint}
+$('hands').onclick=async()=>{
+  if(hands.state.active){hands.stop();setHandsUI(false);say('Hand control off');return}
+  setHandsUI(true);if(!await hands.start())setHandsUI(false);
+};
+function steerByHand(dt){
+  const s=hands.state;
+  if(s.active&&s.present){
+    // Depth follows reach; the light keeps its place on screen while it travels in or out.
+    const target=Math.max(-6.5,Math.min(6.5,HOME_Z-s.depth*8.5)),before=lamp.z;
+    lamp.z+=(target-lamp.z)*(1-Math.exp(-dt*9));
+    if(!paused&&dt>0)shove(lamp.x,lamp.y,lamp.z+.18,0,0,(lamp.z-before)/dt,.45);
+    if(!handWasPresent)last=null;
+    move(s.x*width,s.y*height,performance.now());
+  }else{
+    if(handWasPresent)last=null;
+    if(!s.active)lamp.z+=(HOME_Z-lamp.z)*(1-Math.exp(-dt*3));
+  }
+  handWasPresent=s.active&&s.present;
+}
+// Fist (or holding C) charges the orb and gathers the spheres; letting go releases a blast.
+function chargeAndRelease(dt){
+  const charging=keyCharge||(hands.state.present&&hands.state.fist);
+  const z=lamp.z+.18;
+  if(charging){
+    if(!paused){lamp.charge=Math.min(1,lamp.charge+dt*.7);attract(lamp.x,lamp.y,z,.4+lamp.charge,dt)}
+  }else if(lamp.charge>0){
+    if(lamp.charge>.12&&!paused){burst(lamp.x,lamp.y,z,lamp.charge);lamp.flare=lamp.charge;lamp.boost=Math.max(lamp.boost,.55+.45*lamp.charge);say('Released')}
+    lamp.charge=0;
+  }
+}
+// ?handsim feeds a synthetic hand (sweeping, reaching in and out, making a fist) for testing without a camera.
+if(new URLSearchParams(location.search).has('handsim')){
+  setHandsUI(true);const t0=performance.now();
+  const shape=(cx,cy,sc,fist)=>{const pts=[[0,0]];
+    pts.push([-.05,-.03],[-.08,-.06],[-.1,-.09],fist?[-.06,-.1]:[-.12,-.12]);
+    for(const [mx,len] of [[-.035,.1],[0,.11],[.035,.1],[.065,.08]]){const my=-.12;
+      pts.push([mx,my]);for(const f of [.4,.7,1])pts.push(fist?[mx*.9,my+.03*f+.01]:[mx*1.08,my-len*f])}
+    return pts.map(([x,y])=>({x:cx+x*sc,y:cy+y*sc,z:0}))};
+  (function sim(){const t=(performance.now()-t0)/1000;
+    const sc=1+.38*Math.sin(t*.45),fist=(t%11)>5.5&&(t%11)<8;
+    hands.simulate(shape(.5+.22*Math.sin(t*.6),.58+.12*Math.sin(t*1.05),sc,fist));requestAnimationFrame(sim)})();
+}
 addEventListener('keydown',e=>{if(e.metaKey||e.ctrlKey||e.altKey)return;if(e.code==='Space'&&e.target.closest('button'))return;
-  const action={Space:'pause',KeyG:'gravity',KeyR:'reset'}[e.code];if(action){e.preventDefault();if(!e.repeat)$(action).click();return}
+  if(e.code==='KeyC'){e.preventDefault();keyCharge=true;return}
+  const action={Space:'pause',KeyG:'gravity',KeyR:'reset',KeyH:'hands'}[e.code];if(action){e.preventDefault();if(!e.repeat)$(action).click();return}
   const dir={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];if(dir){e.preventDefault();const [x,y]=project(lamp.x,lamp.y,lamp.z);last=performance.now()-35;move(Math.max(0,Math.min(width,x+dir[0]*22)),Math.max(0,Math.min(height,y+dir[1]*22)),performance.now())}});
 document.addEventListener('visibilitychange',()=>{priorTime=0;last=null;acc=0});
+addEventListener('keyup',e=>{if(e.code==='KeyC')keyCharge=false});
+addEventListener('blur',()=>{keyCharge=false});

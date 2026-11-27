@@ -1,6 +1,6 @@
 // One simulation unit represents ten millimeters. Hollow shells have mass proportional to surface area.
 export const depth=8, eye=23, fov=2*Math.tan(Math.PI*22/180), count=420;
-export const balls=[], lamp={x:-1.75,y:.25,z:1.6,boost:0};
+export const balls=[], lamp={x:-1.75,y:.25,z:1.6,boost:0,charge:0,flare:0};
 let sorted=[];
 let halfWidth=14, floor=-6.9, ceiling=7.2;
 export function setBounds(aspect){halfWidth=Math.max(3.6,eye*fov*.5*aspect);floor=-eye*fov*.405;ceiling=eye*fov*.46}
@@ -76,5 +76,38 @@ export function sweep(ax,ay,bx,by,seconds){
     const spin=Math.hypot(b.wx,b.wy,b.wz);
     if(spin>12){const scale=12/spin;b.wx*=scale;b.wy*=scale;b.wz*=scale}
     const v=Math.hypot(b.vx,b.vy,b.vz);if(v>26){b.vx*=26/v;b.vy*=26/v;b.vz*=26/v}
+  }
+}
+
+const clampSpeed=(b,max=26)=>{const v=Math.hypot(b.vx,b.vy,b.vz);if(v>max){b.vx*=max/v;b.vy*=max/v;b.vz*=max/v}};
+// Charging: nearby spheres are drawn toward the light in a slow swirl, damped so they gather rather than collide hard.
+export function attract(x,y,z,strength,dt){
+  const R=6.5;
+  for(const b of balls){
+    const dx=x-b.x,dy=y-b.y,dz=z-b.z,d=Math.hypot(dx,dy,dz);if(d>R||d<1e-4)continue;
+    const fall=1-d/R,f=strength*fall*dt*7/(.6+d*.35),swirl=f*.45;
+    b.vx+=dx/d*f-dy/d*swirl;b.vy+=dy/d*f+dx/d*swirl;b.vz+=dz/d*f;
+    const damp=Math.exp(-dt*1.8*strength*fall);b.vx*=damp;b.vy*=damp;b.vz*=damp;
+  }
+}
+// Release: a radial blast whose strength grows with how long the light was charged.
+export function burst(x,y,z,strength){
+  const R=8;
+  for(const b of balls){
+    const dx=b.x-x,dy=b.y-y,dz=b.z-z,d=Math.hypot(dx,dy,dz)||1e-3;if(d>R)continue;
+    const k=strength*Math.pow(1-d/R,1.4)*16/(.7+b.r*2.5);
+    b.vx+=dx/d*k;b.vy+=dy/d*k;b.vz+=dz/d*k;
+    b.wx+=(Math.random()-.5)*k*.8/b.r**.5;b.wy+=(Math.random()-.5)*k*.8/b.r**.5;b.wz+=(Math.random()-.5)*k*.8/b.r**.5;
+    const spin=Math.hypot(b.wx,b.wy,b.wz);if(spin>12){b.wx*=12/spin;b.wy*=12/spin;b.wz*=12/spin}
+    clampSpeed(b);
+  }
+}
+// The orb as a moving solid: anything it pushes into is shoved out of the way along its motion.
+export function shove(x,y,z,vx,vy,vz,R){
+  for(const b of balls){
+    const dx=b.x-x,dy=b.y-y,dz=b.z-z,d=Math.hypot(dx,dy,dz),rs=b.r+R;if(d>=rs||d<1e-6)continue;
+    const nx=dx/d,ny=dy/d,nz=dz/d,pen=rs-d;b.x+=nx*pen;b.y+=ny*pen;b.z+=nz*pen;
+    const push=vx*nx+vy*ny+vz*nz-(b.vx*nx+b.vy*ny+b.vz*nz);
+    if(push>0){b.vx+=nx*push*1.3;b.vy+=ny*push*1.3;b.vz+=nz*push*1.3;clampSpeed(b)}
   }
 }
