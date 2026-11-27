@@ -25,3 +25,44 @@ export function steelSprite(angle=0){
     im.data.set([...rgb.map(v=>Math.min(255,v*1.33+rim)),Math.min(255,(1-Math.sqrt(rr))*79*255)],(j*160+i)*4);
   }ctx.putImageData(im,0,0);return c;
 }
+
+// Short machining arcs lie on the metal. The surrounding room reflections stay in world space.
+const arcs=[
+  [.08,.44,.42,.06], [.10,.42,.429,.06], [.12,.28,.437,.06],
+  [.52,.86,.63,-.07], [.54,.85,.638,-.07], [.61,.80,.645,-.07],
+  [.75,.97,.30,.09], [.76,.90,.309,.09], [.19,.36,.72,-.04]
+];
+const grooves=arcs.map(([u0,u1,v0,slope])=>Array.from({length:15},(_,i)=>{
+  const u=u0+(u1-u0)*i/14,v=v0+slope*(u-u0);
+  const lon=u*2*Math.PI,lat=v*Math.PI;
+  return {u,v,x:-Math.cos(lon)*Math.sin(lat),y:Math.cos(lat),z:Math.sin(lon)*Math.sin(lat)};
+}));
+export function brushedMap(){
+  const c=document.createElement('canvas');c.width=1024;c.height=512;
+  const g=c.getContext('2d');g.fillStyle='#f1f2f3';g.fillRect(0,0,c.width,c.height);
+  g.lineWidth=2.5;g.lineCap='round';g.strokeStyle='#acb0b4';
+  for(const points of grooves){
+    g.beginPath();
+    for(const [i,p] of points.entries())g[i?'lineTo':'moveTo'](p.u*c.width,p.v*c.height);
+    g.stroke();
+  }
+  return c;
+}
+export function drawBrushing(ctx,b,cx,cy,r){
+  if(r<5)return;
+  const {qx:x,qy:y,qz:z,qw:w}=b;
+  const xx=1-2*(y*y+z*z),xy=2*(x*y-z*w),xz=2*(x*z+y*w);
+  const yx=2*(x*y+z*w),yy=1-2*(x*x+z*z),yz=2*(y*z-x*w);
+  const zx=2*(x*z-y*w),zy=2*(y*z+x*w),zz=1-2*(x*x+y*y);
+  ctx.beginPath();
+  for(const points of grooves){
+    let visible=false;
+    for(const p of points){
+      if(zx*p.x+zy*p.y+zz*p.z<.025){visible=false;continue}
+      const px=cx+r*(xx*p.x+xy*p.y+xz*p.z),py=cy-r*(yx*p.x+yy*p.y+yz*p.z);
+      if(visible)ctx.lineTo(px,py);else ctx.moveTo(px,py);
+      visible=true;
+    }
+  }
+  ctx.lineWidth=Math.max(.55,r*.014);ctx.strokeStyle='rgba(174,186,199,.39)';ctx.stroke();
+}
