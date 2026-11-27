@@ -80,14 +80,22 @@ export function sweep(ax,ay,bx,by,seconds){
 }
 
 const clampSpeed=(b,max=26)=>{const v=Math.hypot(b.vx,b.vy,b.vz);if(v>max){b.vx*=max/v;b.vy*=max/v;b.vz*=max/v}};
-// Charging: nearby spheres are drawn toward the light in a slow swirl, damped so they gather rather than collide hard.
-export function attract(x,y,z,strength,dt){
+// Gather and carry: nearby spheres are pulled into a loose shell around the light, and the ones it has
+// caught travel with it, so a held fist can pick spheres up and move them. Motion is damped relative to the
+// light, not to the room, so the shell rides along instead of being dragged to a stop.
+export function attract(x,y,z,strength,dt,lvx=0,lvy=0){
   const R=6.5;
   for(const b of balls){
     const dx=x-b.x,dy=y-b.y,dz=z-b.z,d=Math.hypot(dx,dy,dz);if(d>R||d<1e-4)continue;
-    const fall=1-d/R,f=strength*fall*dt*7/(.6+d*.35),swirl=f*.45;
+    const fall=1-d/R,rest=.6+b.r*1.4,stretch=Math.max(-.6,Math.min(3,d-rest));
+    const f=strength*fall*dt*9*stretch/(.6+d*.3),swirl=strength*fall*dt*1.2/(.6+d*.3);
     b.vx+=dx/d*f-dy/d*swirl;b.vy+=dy/d*f+dx/d*swirl;b.vz+=dz/d*f;
-    const damp=Math.exp(-dt*1.8*strength*fall);b.vx*=damp;b.vy*=damp;b.vz*=damp;
+    // Grip: the closer a sphere is, the more firmly it moves with the light.
+    const grip=1-Math.exp(-dt*7*strength*Math.max(0,1-d/3.4));
+    b.vx+=(lvx-b.vx)*grip;b.vy+=(lvy-b.vy)*grip;b.vz-=b.vz*grip*.6;
+    const damp=Math.exp(-dt*1.6*strength*fall);
+    b.vx=lvx+(b.vx-lvx)*damp;b.vy=lvy+(b.vy-lvy)*damp;b.vz*=damp;
+    clampSpeed(b);
   }
 }
 // Release: a radial blast whose strength grows with how long the light was charged.

@@ -27,7 +27,7 @@ Each gesture is a clear state with an effect you can see right away. Closing pul
 **One hand**
 
 - **Open hand: steer.** The light follows your palm. Fast sweeps flare it and scatter the spheres.
-- **Make a fist: gather.** The light tightens and dims, and the spheres are drawn into a slow swirl around it.
+- **Make and hold a fist: gather and carry.** The light tightens and dims, and nearby spheres pack in around it. Move your fist and they travel with the light, picking up more along the way.
 - **Open your fist: release.** A blast throws them outward. The longer you held, the bigger the blast.
 - **Tilt your open hand like turning a dial: change colour.** Hold it tilted and the light glides through white, gold, ember, rose, violet, electric blue, cyan and green. Tilt the other way to go back. Bring your hand upright to keep the colour. The whole chamber takes on the light's colour.
 

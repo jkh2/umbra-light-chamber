@@ -102,7 +102,7 @@ function move(x,y,t,hit=true,tremor=0){
     const speed=Math.max(0,Math.hypot(nx-lamp.x,ny-lamp.y)/seconds-tremor);
     motionTarget=speed/(speed+19);
     lastMovement=performance.now();
-    if(!paused)sweep(lamp.x,lamp.y,nx,ny,Math.min(.1,seconds));
+    if(!paused&&!(lamp.charge>0))sweep(lamp.x,lamp.y,nx,ny,Math.min(.1,seconds));
   }
   lamp.x=nx;lamp.y=ny;last=t;
 }
@@ -135,7 +135,7 @@ function nextColour(){const base=hueTarget??lamp.hue;hueTarget=(Math.floor(base+
 function glideHue(dt){if(hueTarget===null)return;let d=((hueTarget-lamp.hue)%PALETTE_N+PALETTE_N*1.5)%PALETTE_N-PALETTE_N/2;
   if(Math.abs(d)<.01){lamp.hue=hueTarget;hueTarget=null;return}lamp.hue=(lamp.hue+d*(1-Math.exp(-dt*5))+PALETTE_N)%PALETTE_N}
 const SIZE_MIN=.5,SIZE_MAX=2,clampSize=v=>Math.max(SIZE_MIN,Math.min(SIZE_MAX,v));
-let handCount=0,easeUntil=0,spanStart=0,sizeStart=1,lastSize=1;
+let handCount=0,easeUntil=0,spanStart=0,sizeStart=1,lastSize=1,glideX=null,glideY=null,lampVX=0,lampVY=0,prevLX=0,prevLY=0;
 function steerByHand(dt){
   const s=hands.state,now=performance.now(),count=s.active?s.count:0;
   if(count!==handCount){
@@ -145,7 +145,7 @@ function steerByHand(dt){
     handCount=count;
   }
   lamp.z+=(HOME_Z-lamp.z)*(1-Math.exp(-dt*3));
-  if(count===0)return;
+  if(count===0){glideX=null;return}
   if(count===2&&spanStart>0){
     // Pull apart to expand, squeeze together to compress. Eased, so a noisy frame can't make it jump.
     const target=clampSize(sizeStart*Math.pow(s.span/spanStart,1.15));
@@ -157,16 +157,24 @@ function steerByHand(dt){
   lastSize=lamp.size;
   // Dial: an open hand held tilted past ~35 degrees turns the light through its colours.
   if(count===1&&!s.fist&&Math.abs(s.twist)>.6){lamp.hue=(lamp.hue+Math.sign(s.twist)*(Math.abs(s.twist)-.6)*2.4*dt+PALETTE_N*8)%PALETTE_N;hueTarget=null}
-  let tx=s.x*width,ty=s.y*height;
-  if(now<easeUntil){const [cx,cy]=project(lamp.x,lamp.y,lamp.z),k=1-Math.exp(-dt*10);move(cx+(tx-cx)*k,cy+(ty-cy)*k,now,false);return}
-  move(tx,ty,now,true,2.5);
+  // The camera reports the hand ~30 times a second; the light glides toward it every screen frame so it
+  // never moves in steps. A slower glide just after switching hands avoids a jump.
+  const tx=s.x*width,ty=s.y*height;
+  if(glideX===null){const [cx,cy]=project(lamp.x,lamp.y,lamp.z);glideX=cx;glideY=cy}
+  const k=1-Math.exp(-dt*(now<easeUntil?8:16));
+  glideX+=(tx-glideX)*k;glideY+=(ty-glideY)*k;
+  // While gathering, the light carries spheres instead of knocking them away.
+  move(glideX,glideY,now,now>=easeUntil&&!(lamp.charge>0),2.5);
 }
 // One fist (or holding C) gathers: the light tightens and pulls the spheres in. Opening releases a blast.
 function chargeAndRelease(dt){
+  // The light's own velocity, smoothed, so carried spheres move with it.
+  if(dt>0){lampVX+=((lamp.x-prevLX)/dt-lampVX)*Math.min(1,dt*12);lampVY+=((lamp.y-prevLY)/dt-lampVY)*Math.min(1,dt*12)}
+  prevLX=lamp.x;prevLY=lamp.y;
   const charging=keyCharge||(hands.state.active&&hands.state.count===1&&hands.state.fist);
   const z=lamp.z+.18;
   if(charging){
-    if(!paused){lamp.charge=Math.min(1,lamp.charge+dt*.6);attract(lamp.x,lamp.y,z,.4+lamp.charge,dt)}
+    if(!paused){lamp.charge=Math.min(1,lamp.charge+dt*.6);attract(lamp.x,lamp.y,z,.5+lamp.charge,dt,lampVX,lampVY)}
   }else if(lamp.charge>0){
     if(lamp.charge>.12&&!paused){burst(lamp.x,lamp.y,z,lamp.charge);lamp.flare=lamp.charge;lamp.boost=Math.max(lamp.boost,.5+.4*lamp.charge);say('Released')}
     lamp.charge=0;

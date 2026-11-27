@@ -8,7 +8,7 @@
 const MP='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
 const MODEL='https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
 const BONES=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
-const TWO_ON_MS=180, TWO_OFF_MS=400, FIST_ON_MS=130, FIST_OFF_MS=90;
+const TWO_ON_MS=180, TWO_OFF_MS=400, FIST_ON_MS=130, FIST_OFF_MS=260;
 
 // One Euro filter: steady when the hand is still, responsive when it moves fast.
 class OneEuro{
@@ -22,7 +22,7 @@ class OneEuro{
     this.x+=a(this.minCut+this.beta*Math.abs(this.dx))*(v-this.x);return this.x;
   }
 }
-const mkTrack=id=>({id,fx:new OneEuro(1.3,.05),fy:new OneEuro(1.3,.05),ft:new OneEuro(1,.02),twist:0,seen:-1e9,since:0,
+const mkTrack=id=>({id,fx:new OneEuro(.9,.035),fy:new OneEuro(.9,.035),ft:new OneEuro(1,.02),twist:0,seen:-1e9,since:0,
   rx:.5,ry:.5,px:.5,py:.5,hand:.1,fistRaw:false,fist:false,fistChange:0,lms:null});
 
 export function createHands({video,overlay,onStatus=()=>{},lostMs=300}){
@@ -51,7 +51,8 @@ export function createHands({video,overlay,onStatus=()=>{},lostMs=300}){
     tr.twist=tr.ft.filter(Math.atan2(-(lms[9].x-lms[0].x)*aspect(),-(lms[9].y-lms[0].y)),now);
     // Fist when the fingertips curl in toward the wrist; hysteresis plus a short hold so it never flickers.
     let curl=0;for(const t of [8,12,16,20])curl+=dist(lms[t],lms[0]);curl/=4*Math.max(tr.hand,1e-4);
-    const raw=tr.fistRaw?curl<1.5:curl<1.15;
+    // Once closed, the hand has to open clearly (and stay open a moment) before it counts as released.
+    const raw=tr.fistRaw?curl<1.65:curl<1.15;
     if(raw!==tr.fistRaw){tr.fistRaw=raw;tr.fistChange=now}
     if(tr.fist!==tr.fistRaw&&now-tr.fistChange>=(tr.fistRaw?FIST_ON_MS:FIST_OFF_MS))tr.fist=tr.fistRaw;
   }
