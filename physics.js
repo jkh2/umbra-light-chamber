@@ -1,5 +1,8 @@
 // One simulation unit represents ten millimeters. Hollow shells have mass proportional to surface area.
 export const depth=8, eye=23, fov=2*Math.tan(Math.PI*22/180), count=420;
+// Collisions since the last frame, for the sound: position, the sphere's radius, impact speed, floor or not.
+export const impacts=[];
+const hit=(b,speed,floor=false)=>{if(impacts.length<240)impacts.push({x:b.x,y:b.y,z:b.z,r:b.r,speed,floor})};
 export const balls=[], lamp={x:-1.75,y:.25,z:1.6,boost:0,charge:0,flare:0,size:1,hue:0};
 let sorted=[];
 let halfWidth=14, floor=-6.9, ceiling=7.2;
@@ -47,13 +50,14 @@ export function step(dt,gravity){
     a.x-=nx*pen*wa;a.y-=ny*pen*wa;a.z-=nz*pen*wa;b.x+=nx*pen*wb;b.y+=ny*pen*wb;b.z+=nz*pen*wb;
     const rel=(b.vx-a.vx)*nx+(b.vy-a.vy)*ny+(b.vz-a.vz)*nz;
     if(rel>=0)continue;const k=-rel*1.72;
+    if(-rel>.5){hit(a,-rel);hit(b,-rel)}
     a.vx-=nx*k*wa;a.vy-=ny*k*wa;a.vz-=nz*k*wa;b.vx+=nx*k*wb;b.vy+=ny*k*wb;b.vz+=nz*k*wb;
   }
   for(const b of balls){
-    if(b.x< -halfWidth+b.r){b.x=-halfWidth+b.r;b.vx=Math.abs(b.vx)*.74}if(b.x>halfWidth-b.r){b.x=halfWidth-b.r;b.vx=-Math.abs(b.vx)*.74}
-    if(b.z< -depth+b.r){b.z=-depth+b.r;b.vz=Math.abs(b.vz)*.74}if(b.z>depth-b.r){b.z=depth-b.r;b.vz=-Math.abs(b.vz)*.74}
-    if(b.y>ceiling-b.r){b.y=ceiling-b.r;b.vy=-Math.abs(b.vy)*.74}
-    if(b.y<=floor+b.r){b.y=floor+b.r;b.vy=Math.abs(b.vy)*.55;if(gravity&&b.vy<.052){b.vy=0;const friction=Math.exp(-2.2*dt);b.vx*=friction;b.vz*=friction;
+    if(b.x< -halfWidth+b.r){b.x=-halfWidth+b.r;if(b.vx<-.6)hit(b,-b.vx);b.vx=Math.abs(b.vx)*.74}if(b.x>halfWidth-b.r){b.x=halfWidth-b.r;if(b.vx>.6)hit(b,b.vx);b.vx=-Math.abs(b.vx)*.74}
+    if(b.z< -depth+b.r){b.z=-depth+b.r;if(b.vz<-.6)hit(b,-b.vz);b.vz=Math.abs(b.vz)*.74}if(b.z>depth-b.r){b.z=depth-b.r;b.vz=-Math.abs(b.vz)*.74}
+    if(b.y>ceiling-b.r){b.y=ceiling-b.r;if(b.vy>.6)hit(b,b.vy);b.vy=-Math.abs(b.vy)*.74}
+    if(b.y<=floor+b.r){b.y=floor+b.r;if(b.vy<-.5)hit(b,-b.vy,true);b.vy=Math.abs(b.vy)*.55;if(gravity&&b.vy<.052){b.vy=0;const friction=Math.exp(-2.2*dt);b.vx*=friction;b.vz*=friction;
       const grip=1-Math.exp(-4*dt);
       b.wx+=(b.vz/b.r-b.wx)*grip;b.wz+=(-b.vx/b.r-b.wz)*grip;b.wy*=friction}}
   }

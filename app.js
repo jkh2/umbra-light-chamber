@@ -1,5 +1,7 @@
-import {balls,lamp,eye,fov,depth,setBounds,bounds,reset,step,sweep,attract,burst,repel} from './physics.js';
+import {balls,lamp,eye,fov,depth,setBounds,bounds,reset,step,sweep,attract,burst,repel,impacts} from './physics.js';
 import {createHands} from './hands.js';
+import {createAudio} from './audio.js';
+const audio=createAudio();
 import {steelSprite,drawBrushing} from './optics.js';
 const $=id=>document.getElementById(id),canvas=$('scene'),ctx=canvas.getContext('2d',{alpha:false}),steel=Array.from({length:12},(_,i)=>steelSprite((i-5.5)*.095));
 const glint=document.createElement("canvas");glint.width=glint.height=32;
@@ -79,6 +81,7 @@ function frame(ms){
   lamp.boost+=(motionTarget-lamp.boost)*(1-Math.exp(-dt*response));
   steerByHand(dt);chargeAndRelease(dt);glideHue(dt);
   if(!paused){acc+=dt;while(acc>=1/90){step(1/90,gravity);acc-=1/90}}
+  audio.update(dt,{impacts,lamp,halfWidth:bounds().halfWidth,eye});
   if(gpu){try{gpu.render(width,height,paused)}catch(error){console.warn('GPU renderer stopped:',error);gpu=null;$('stage').replaceChildren();document.documentElement.dataset.renderer='Canvas'}}
   if(!gpu){
     ctx.setTransform(pixelRatio,0,0,pixelRatio,0,0);const [x,y]=project(lamp.x,lamp.y,lamp.z);
@@ -176,7 +179,7 @@ function chargeAndRelease(dt){
   if(charging){
     if(!paused){lamp.charge=Math.min(1,lamp.charge+dt*.6);attract(lamp.x,lamp.y,z,.5+lamp.charge,dt,lampVX,lampVY)}
   }else if(lamp.charge>0){
-    if(lamp.charge>.12&&!paused){burst(lamp.x,lamp.y,z,lamp.charge);lamp.flare=lamp.charge;lamp.boost=Math.max(lamp.boost,.5+.4*lamp.charge);say('Released')}
+    if(lamp.charge>.12&&!paused){burst(lamp.x,lamp.y,z,lamp.charge);lamp.flare=lamp.charge;lamp.booms=(lamp.booms||0)+1;lamp.boomStrength=lamp.charge;lamp.boost=Math.max(lamp.boost,.5+.4*lamp.charge);say('Released')}
     lamp.charge=0;
   }
 }
@@ -203,9 +206,26 @@ if(new URLSearchParams(location.search).has('handsim')){
 }
 addEventListener('keydown',e=>{if(e.metaKey||e.ctrlKey||e.altKey)return;if(e.code==='Space'&&e.target.closest('button'))return;
   if(e.code==='KeyC'){e.preventDefault();keyCharge=true;return}
+  if(e.code==='KeyM'){e.preventDefault();if(!e.repeat)$('sound').click();return}
   if(e.code==='KeyV'){e.preventDefault();if(!e.repeat){nextColour();say('Next colour')}return}
   const action={Space:'pause',KeyG:'gravity',KeyR:'reset',KeyH:'hands'}[e.code];if(action){e.preventDefault();if(!e.repeat)$(action).click();return}
   const dir={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];if(dir){e.preventDefault();const [x,y]=project(lamp.x,lamp.y,lamp.z);last=performance.now()-35;move(Math.max(0,Math.min(width,x+dir[0]*22)),Math.max(0,Math.min(height,y+dir[1]*22)),performance.now())}});
 document.addEventListener('visibilitychange',()=>{priorTime=0;last=null;acc=0});
 addEventListener('keyup',e=>{if(e.code==='KeyC')keyCharge=false});
 addEventListener('blur',()=>{keyCharge=false});
+
+// ---- Sound ----
+// The first tap or key press anywhere unlocks audio (browsers require it). The button cycles On, Musical, Off.
+for(const ev of ['pointerdown','keydown','touchstart'])addEventListener(ev,()=>audio.unlock(),{passive:true});
+function soundUI(){
+  const mode=!audio.on?'off':audio.musical?'musical':'on';
+  $('sound').dataset.mode=mode;$('sound').setAttribute('aria-checked',mode!=='off');
+  $('soundLabel').textContent={on:'Sound',musical:'Musical',off:'Muted'}[mode];
+}
+$('sound').onclick=()=>{audio.unlock();
+  if(!audio.on){audio.setOn(true);audio.setMusical(false);say('Sound on')}
+  else if(!audio.musical){audio.setMusical(true);say('Musical mode: collisions play a scale')}
+  else{audio.setOn(false);say('Sound off')}
+  soundUI()};
+soundUI();
+

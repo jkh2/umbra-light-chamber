@@ -13,6 +13,7 @@ The room opens in zero gravity. Switch **Gravity** on and watch the spheres boun
 | Hold C | Gather the spheres around the light. Release to blast them outward. |
 | Scroll wheel | Expand or compress the light. |
 | V | Next light colour. |
+| **Sound** button or M | Cycle sound: on, musical, off. |
 | Arrow keys | Move the light with the keyboard. |
 | G | Toggle gravity. |
 | Space | Pause or resume the simulation. |
@@ -38,6 +39,18 @@ Each gesture is a clear state with an effect you can see right away. Closing pul
 - **Squeeze together: compress.** The light shrinks to a small, white-hot point that crackles with more arcs and casts crisp shadows.
 
 The light stays on one plane in the middle of the chamber and keeps clear of the walls, so shadows stay believable. A small preview in the corner shows what the camera sees. On a computer, scroll to expand or compress, press V for the next colour, and hold C to gather (release to blast). Add `?handsim` to the address to drive the light with simulated hands for testing.
+
+## Sound
+
+Every sound is generated live in the browser. There are no audio files. Sound starts after your first tap or key press, because browsers require it.
+
+- **The spheres ring.** They're hollow steel, so every collision rings with a struck shell's bell-like overtones. Small spheres tink high, big ones ring low and long, and harder hits ring louder. Each sound comes from where the collision happened, left or right, and far collisions sound softer than near ones. With gravity on, floor hits add a soft thud.
+- **The plasma hums and crackles.** A big light hums deeper, and a compressed one rises to a tense whine with denser crackle. Flinging the light makes it surge with a whoosh, and the tone shifts with the light's colour.
+- **Arcs zap.** A sharp electric snap each time an arc jumps to a sphere.
+- **Gather and release.** Holding a fist builds a rising whine. Opening it releases a deep boom with a shimmering rush.
+- **A metallic room echo** puts every sound inside the steel chamber.
+
+The **Sound** button cycles through three modes. *Musical* snaps every collision to a pentatonic scale, so sweeping through the spheres plays a melody. *Muted* turns it all off. Your choice is remembered.
 
 ## Run locally
 

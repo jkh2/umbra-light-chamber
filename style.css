@@ -12,3 +12,9 @@
 #handcam canvas{position:absolute;inset:0;width:100%;height:100%}
 .controls #hands{padding:0 11px}
 @media(max-width:650px){#handcam{top:auto;bottom:max(150px,calc(env(safe-area-inset-bottom) + 140px));width:104px}}
+.controls #sound{padding:0 11px;min-width:104px}
+#sound .note,#sound .mute{display:none}
+#sound[data-mode=musical] .wave{display:none}#sound[data-mode=musical] .note{display:inline}
+#sound[data-mode=off] .wave{display:none}#sound[data-mode=off] .mute{display:inline}#sound[data-mode=off]{color:#9aa5ae}
+@media(max-width:650px){.controls #sound{min-width:0}.controls #sound span{display:none}}
+@media(max-width:480px){.controls .lbl{display:none}.controls #hands,.controls #gravity{padding:0 9px;gap:7px}}

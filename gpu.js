@@ -187,6 +187,7 @@ export async function startGPU(container){
     for(let j=0;j<ARC_PTS;j++){uvA.set([0,j/(ARC_PTS-1),1,j/(ARC_PTS-1)],j*4);if(j<ARC_PTS-1){const k=j*2;idx.push(k,k+1,k+2,k+1,k+3,k+2)}}
     geo.setAttribute('position',new T.BufferAttribute(posA,3).setUsage(T.DynamicDrawUsage));
     geo.setAttribute('uv',new T.BufferAttribute(uvA,2));geo.setIndex(idx);
+    const nA=new Float32Array(ARC_PTS*6);for(let j=2;j<nA.length;j+=3)nA[j]=1;geo.setAttribute('normal',new T.BufferAttribute(nA,3));
     const mat=new T.MeshBasicMaterial({map:ribbonTex,blending:T.AdditiveBlending,transparent:true,depthWrite:false,side:T.DoubleSide});
     const ribbon=new T.Mesh(geo,mat);ribbon.frustumCulled=false;ribbon.visible=false;ribbon.castShadow=false;scene.add(ribbon);
     arcs.push({ribbon,pos:posA,life:0,ball:null});
@@ -223,7 +224,7 @@ export async function startGPU(container){
         let best=null,bd=reach;
         for(const b of balls){if(b.r<.1||arcs.some(a=>a.life>0&&a.ball===b))continue;
           const d=Math.hypot(b.x-o.x,b.y-o.y,b.z-o.z)-b.r-ORB_R*(lamp.size||1);if(d<bd*(.6+Math.random()*.4)){bd=d;best=b}}
-        if(best){free.ball=best;free.life=.07+Math.random()*.16;flash=Math.min(1.2,flash+.45+lamp.boost*.5);
+        if(best){free.ball=best;free.life=.07+Math.random()*.16;lamp.zaps=(lamp.zaps||0)+1;lamp.zapX=best.x;flash=Math.min(1.2,flash+.45+lamp.boost*.5);
           // A struck sphere gets a small electrostatic kick away from the orb.
           const dx=best.x-o.x,dy=best.y-o.y,dz=best.z-o.z,d=Math.hypot(dx,dy,dz)||1,k=(.35+lamp.boost*.9)/Math.sqrt(best.m+.05)*.4;
           best.vx+=dx/d*k;best.vy+=dy/d*k;best.vz+=dz/d*k}
