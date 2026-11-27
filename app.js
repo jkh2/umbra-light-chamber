@@ -25,14 +25,14 @@ const particles=Array.from({length:92},(_,i)=>[Math.sin(i*517.3+3)*.5+.5,Math.si
 function backdrop(lx,ly){
   const {halfWidth,floor,ceiling}=bounds();
   const [L,T]=project(-halfWidth,ceiling,-depth),[R,B]=project(halfWidth,floor,-depth);
-  ctx.fillStyle='#080c11';ctx.fillRect(0,0,width,height);
-  ctx.fillStyle='#10171f';ctx.fillRect(L,T,R-L,B-T);
-  wash(lx,ly,width*.75,height*.81,[[0,'#536274aa'],[.3,'#34445499'],[.68,'#1d2b3a77'],[1,'#11182200']]);
+  ctx.fillStyle='#06090d';ctx.fillRect(0,0,width,height);
+  ctx.fillStyle='#0c1117';ctx.fillRect(L,T,R-L,B-T);
+  wash(lx,ly,width*.75,height*.81,[[0,'#475767a3'],[.3,'#29384791'],[.68,'#17233070'],[1,'#11182200']]);
   for(const [x,xe] of [[L,0],[R,width]]){
     line(x,T,x,B,'#8d9ca51d');line(x,T,xe,0,'#8995a720');line(x,B,xe,height,'#788a9a39');
   }
   line(L,T,R,T,'#aebabf16');
-  const floorPaint=ctx.createLinearGradient(0,B,0,height);floorPaint.addColorStop(0,'#18212a');floorPaint.addColorStop(1,'#080d12');
+  const floorPaint=ctx.createLinearGradient(0,B,0,height);floorPaint.addColorStop(0,'#121a22');floorPaint.addColorStop(1,'#060a0e');
   ctx.save();ctx.beginPath();ctx.moveTo(L,B);ctx.lineTo(R,B);ctx.lineTo(width,height/2+(B-height/2)*(width/2)/(R-width/2));ctx.lineTo(width,height);ctx.lineTo(0,height);ctx.lineTo(0,height/2+(B-height/2)*(width/2)/(R-width/2));ctx.closePath();ctx.clip();
   ctx.fillStyle=floorPaint;ctx.fillRect(0,B,width,height);
   const floorLight=project(lamp.x,floor,lamp.z);
@@ -42,8 +42,8 @@ function backdrop(lx,ly){
     wash(floorLight[0],floorLight[1],height*.55,height*.16,[[0,'#f4daba'],[.28,'#c9ac814d'],[1,'#bca47700']]);
     ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';
   }
-  for(let x=-Math.ceil(halfWidth/3)*3;x<=halfWidth;x+=3){const a=project(x,floor,-depth),b=project(x,floor,depth+3);line(a[0],a[1],b[0],b[1],'#838f9a20')}
-  for(let z=-depth;z<=depth+3;z+=3){const a=project(-halfWidth,floor,z),b=project(halfWidth,floor,z);line(a[0],a[1],b[0],b[1],'#939fac22')}
+  for(let x=-Math.ceil(halfWidth/3)*3;x<=halfWidth;x+=3){const a=project(x,floor,-depth),b=project(x,floor,depth+3);line(a[0],a[1],b[0],b[1],'#838f9a1b')}
+  for(let z=-depth;z<=depth+3;z+=3){const a=project(-halfWidth,floor,z),b=project(halfWidth,floor,z);line(a[0],a[1],b[0],b[1],'#939fac1c')}
   for(const b of balls){if(b.r<.3)continue;const dist=b.y-floor-b.r;const [x,y,k]=project(b.x+(b.x-lamp.x)*.045*dist,floor,b.z);const a=Math.min(.55,.38/(.7+dist*.27));wash(x,y,k*(b.r+.09*dist)*1.3,k*(b.r+.06*dist)*.32,[[0,'rgba(0,3,6,'+a+')'],[1,'#00000000']])}
   ctx.restore();line(L,B,R,B,'#b5c1c837');
   for(const [x,y,r] of particles){ctx.fillStyle='rgba(195,211,228,'+(r*.27)+')';ctx.beginPath();ctx.arc(x*width,y*height,r,0,Math.PI*2);ctx.fill()}
