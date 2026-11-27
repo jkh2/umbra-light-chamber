@@ -13,10 +13,11 @@ const snap=f=>{const n=12*Math.log2(f/440),o=Math.floor(n/12),r=n-o*12;let best=
 const COLOUR_TONE=[1,.82,.7,.9,1.1,1.25,1.35,1.15];
 
 export function createAudio(){
-  let ctx=null,master,comp,dry,wet,verb,noiseBuf,voices=0,on=true,musical=false;
+  // clinks: whether sphere collisions make sound (the plasma, arcs, charge and boom are separate).
+  let ctx=null,master,comp,dry,wet,verb,noiseBuf,voices=0,on=true,musical=false,clinks=true;
   let hum=null,lastZaps=0,lastBooms=0,lastBoost=0;
-  try{const v=localStorage.getItem('umbra.sound');if(v)({on,musical}=JSON.parse(v))}catch{}
-  const save=()=>{try{localStorage.setItem('umbra.sound',JSON.stringify({on,musical}))}catch{}};
+  try{const v=localStorage.getItem('umbra.sound');if(v){const o=JSON.parse(v);on=o.on??true;musical=!!o.musical;clinks=o.clinks??true}}catch{}
+  const save=()=>{try{localStorage.setItem('umbra.sound',JSON.stringify({on,musical,clinks}))}catch{}};
 
   function impulse(seconds=1.6){
     // A steel room: dense early reflections, a fast exponential tail and a faint metallic ring.
@@ -108,7 +109,7 @@ export function createAudio(){
     if(on){
       // Loudest hits first, a handful per frame, so a big collision cascade stays musical rather than a roar.
       impacts.sort((a,b)=>b.speed-a.speed);
-      for(const h of impacts.slice(0,7)){
+      for(const h of clinks?impacts.slice(0,7):[]){
         const size=Math.min(1,h.r*2),loud=Math.min(1,Math.pow(h.speed/7,1.15))*(.18+.82*size);
         const near=Math.min(1.2,Math.max(.35,(eye-8)/(eye-h.z)));
         const freq=Math.max(150,Math.min(4300,380*Math.pow(.5/h.r,.75)));
@@ -137,7 +138,8 @@ export function createAudio(){
     // Must be called from a tap, click or key press: browsers block sound until then.
     unlock(){init();if(ctx&&ctx.state==='suspended')ctx.resume()},
     update,
-    get on(){return on},get musical(){return musical},
+    get on(){return on},get musical(){return musical},get clinks(){return clinks},
+    setClinks(v){clinks=v;save()},
     setOn(v){on=v;save();if(ctx)master.gain.setTargetAtTime(v?.85:0,ctx.currentTime,.05)},
     setMusical(v){musical=v;save()}
   };
