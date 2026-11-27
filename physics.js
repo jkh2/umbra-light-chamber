@@ -1,6 +1,6 @@
 // One simulation unit represents ten millimeters. Hollow shells have mass proportional to surface area.
 export const depth=8, eye=23, fov=2*Math.tan(Math.PI*22/180), count=420;
-export const balls=[], lamp={x:-1.75,y:.25,z:1.6,boost:0,charge:0,flare:0,size:1};
+export const balls=[], lamp={x:-1.75,y:.25,z:1.6,boost:0,charge:0,flare:0,size:1,hue:0};
 let sorted=[];
 let halfWidth=14, floor=-6.9, ceiling=7.2;
 export function setBounds(aspect){halfWidth=Math.max(3.6,eye*fov*.5*aspect);floor=-eye*fov*.405;ceiling=eye*fov*.46}
@@ -102,12 +102,11 @@ export function burst(x,y,z,strength){
     clampSpeed(b);
   }
 }
-// The orb as a moving solid: anything it pushes into is shoved out of the way along its motion.
-export function shove(x,y,z,vx,vy,vz,R){
+// Expanding light: a soft outward push on spheres within its reach, strongest near the core.
+export function repel(x,y,z,radius,strength,dt){
   for(const b of balls){
-    const dx=b.x-x,dy=b.y-y,dz=b.z-z,d=Math.hypot(dx,dy,dz),rs=b.r+R;if(d>=rs||d<1e-6)continue;
-    const nx=dx/d,ny=dy/d,nz=dz/d,pen=rs-d;b.x+=nx*pen;b.y+=ny*pen;b.z+=nz*pen;
-    const push=vx*nx+vy*ny+vz*nz-(b.vx*nx+b.vy*ny+b.vz*nz);
-    if(push>0){b.vx+=nx*push*1.3;b.vy+=ny*push*1.3;b.vz+=nz*push*1.3;clampSpeed(b)}
+    const dx=b.x-x,dy=b.y-y,dz=b.z-z,d=Math.hypot(dx,dy,dz)||1e-3;if(d>radius+b.r)continue;
+    const k=strength*(1-d/(radius+b.r))*dt*9/(.6+b.r*2);
+    b.vx+=dx/d*k;b.vy+=dy/d*k;b.vz+=dz/d*k;clampSpeed(b,8);
   }
 }

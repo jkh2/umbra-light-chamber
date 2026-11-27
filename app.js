@@ -1,4 +1,4 @@
-import {balls,lamp,eye,fov,depth,setBounds,bounds,reset,step,sweep,attract,burst,shove} from './physics.js';
+import {balls,lamp,eye,fov,depth,setBounds,bounds,reset,step,sweep,attract,burst,repel} from './physics.js';
 import {createHands} from './hands.js';
 import {steelSprite,drawBrushing} from './optics.js';
 const $=id=>document.getElementById(id),canvas=$('scene'),ctx=canvas.getContext('2d',{alpha:false}),steel=Array.from({length:12},(_,i)=>steelSprite((i-5.5)*.095));
@@ -77,7 +77,7 @@ function frame(ms){
   if(ms-lastMovement>70)motionTarget=0;
   const response=motionTarget>lamp.boost?17:4.5;
   lamp.boost+=(motionTarget-lamp.boost)*(1-Math.exp(-dt*response));
-  steerByHand(dt);chargeAndRelease(dt);
+  steerByHand(dt);chargeAndRelease(dt);glideHue(dt);
   if(!paused){acc+=dt;while(acc>=1/90){step(1/90,gravity);acc-=1/90}}
   if(gpu){try{gpu.render(width,height,paused)}catch(error){console.warn('GPU renderer stopped:',error);gpu=null;$('stage').replaceChildren();document.documentElement.dataset.renderer='Canvas'}}
   if(!gpu){
@@ -92,11 +92,14 @@ function frame(ms){
 requestAnimationFrame(frame);
 import('./gpu.js').then(m=>m.startGPU($('stage'))).then(engine=>{gpu=engine;document.documentElement.dataset.renderer=engine.backend}).catch(error=>{console.info('Using the canvas renderer:',error.message);document.documentElement.dataset.renderer='Canvas'});
 let last=null,activeTouch=null;
-function move(x,y,t,hit=true){
-  const k=height/(fov*(eye-lamp.z)),nx=(x-width*.5)/k,ny=(height*.5-y)/k;
+function move(x,y,t,hit=true,tremor=0){
+  // Keep the light a little way off the walls, floor and ceiling, where shadows would smear at grazing angles.
+  const k=height/(fov*(eye-lamp.z)),{halfWidth,floor,ceiling}=bounds();
+  const nx=Math.max(-halfWidth+1.2,Math.min(halfWidth-1.2,(x-width*.5)/k)),ny=Math.max(floor+1,Math.min(ceiling-1,(height*.5-y)/k));
   if(hit&&last!==null){
     const seconds=Math.max(1/500,(t-last)/1000);
-    const speed=Math.hypot(nx-lamp.x,ny-lamp.y)/seconds;
+    // Small, steady motions (like a hand's natural tremor) don't flare the light.
+    const speed=Math.max(0,Math.hypot(nx-lamp.x,ny-lamp.y)/seconds-tremor);
     motionTarget=speed/(speed+19);
     lastMovement=performance.now();
     if(!paused)sweep(lamp.x,lamp.y,nx,ny,Math.min(.1,seconds));
@@ -109,7 +112,7 @@ for(const name of ['pointerup','pointercancel','lostpointercapture','pointerleav
 function say(s){$('announce').textContent=s}
 $('gravity').onclick=()=>{gravity=!gravity;$('gravity').setAttribute('aria-checked',gravity);say(gravity?'Gravity on':'Gravity off')};
 $('pause').onclick=()=>{paused=!paused;$('state').textContent=paused?'Paused':'Live';document.body.classList.toggle('paused',paused);$('pause').setAttribute('aria-label',paused?'Resume simulation':'Pause simulation');$('pause').title=paused?'Resume (Space)':'Pause (Space)';$('pauseIcon').innerHTML=paused?'<path d="m7 4 12 8-12 8z"/>':'<path d="M8 5v14M16 5v14"/>';say(paused?'Simulation paused':'Simulation running')};
-$('reset').onclick=()=>{reset();homeLamp();lamp.size=1;lamp.z=HOME_Z;last=null;acc=0;motionTarget=lamp.boost=0;say('Spheres reset')};
+$('reset').onclick=()=>{reset();homeLamp();lamp.size=1;lamp.z=HOME_Z;lamp.hue=0;hueTarget=null;last=null;acc=0;motionTarget=lamp.boost=0;say('Spheres reset')};
 if(!document.fullscreenEnabled)$('fullscreen').disabled=true;
 $('fullscreen').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch{say('Fullscreen unavailable')}};
 document.addEventListener('fullscreenchange',()=>{$('fullscreen').setAttribute('aria-label',document.fullscreenElement?'Exit fullscreen':'Enter fullscreen')});
@@ -118,7 +121,7 @@ const defaultHint=$('hint').textContent;
 
 // ---- Hands ----
 const hands=createHands({video:$('handvideo'),overlay:$('handlines'),lostMs:new URLSearchParams(location.search).has('handsim')?3000:300,onStatus:(msg,isError)=>{
-  if(msg==='ready'){$('hint').textContent='Steer with your palm. Push it toward the screen to send the light away; make a fist and pull back to bring it closer. Hold it between two hands to stretch or squeeze it, and close both fists to charge.';say('Hand control on');return}
+  if(msg==='ready'){$('hint').textContent='Open hand steers the light. Make a fist to gather the spheres, then open it to release. Tilt your hand like a dial to change colour. With two hands, pull apart to expand the light and squeeze to compress it.';say('Hand control on');return}
   $('hint').textContent=msg;if(isError){say(msg);setHandsUI(false)}
 }});
 function setHandsUI(on){document.documentElement.dataset.hands=on?'on':'off';$('hands').setAttribute('aria-checked',on);if(!on)$('hint').textContent=defaultHint}
@@ -126,47 +129,52 @@ $('hands').onclick=async()=>{
   if(hands.state.active){hands.stop();setHandsUI(false);say('Hand control off');return}
   setHandsUI(true);if(!await hands.start())setHandsUI(false);
 };
-const SIZE_MIN=.4,SIZE_MAX=3.2,clampSize=v=>Math.max(SIZE_MIN,Math.min(SIZE_MAX,v));
-let handCount=0,easeUntil=0,spanStart=0,sizeStart=1;
+const PALETTE_N=8;let hueTarget=null;
+// V steps to the next colour, gliding there.
+function nextColour(){const base=hueTarget??lamp.hue;hueTarget=(Math.floor(base+.5)+1)%PALETTE_N}
+function glideHue(dt){if(hueTarget===null)return;let d=((hueTarget-lamp.hue)%PALETTE_N+PALETTE_N*1.5)%PALETTE_N-PALETTE_N/2;
+  if(Math.abs(d)<.01){lamp.hue=hueTarget;hueTarget=null;return}lamp.hue=(lamp.hue+d*(1-Math.exp(-dt*5))+PALETTE_N)%PALETTE_N}
+const SIZE_MIN=.5,SIZE_MAX=2,clampSize=v=>Math.max(SIZE_MIN,Math.min(SIZE_MAX,v));
+let handCount=0,easeUntil=0,spanStart=0,sizeStart=1,lastSize=1;
 function steerByHand(dt){
   const s=hands.state,now=performance.now(),count=s.active?s.count:0;
   if(count!==handCount){
     // Switching between one and two hands moves the steering point; glide there instead of jumping.
-    last=null;easeUntil=now+400;
+    last=null;easeUntil=now+450;
     if(count===2){spanStart=s.span;sizeStart=lamp.size}
     handCount=count;
   }
-  if(count===0){if(!s.active)lamp.z+=(HOME_Z-lamp.z)*(1-Math.exp(-dt*3));return}
-  if(count===1&&dt>0){
-    // Push an open palm toward the screen to send the light away; grab with a fist and pull back to
-    // bring it closer (a grabbed light follows both ways). Slow drift below the deadband is ignored.
-    let rate=s.reach;const dead=.22;
-    rate=Math.abs(rate)<dead?0:rate-Math.sign(rate)*dead;
-    if(!s.fist&&rate<0)rate=0;
-    const before=lamp.z;
-    lamp.z=Math.max(-6.5,Math.min(6.5,lamp.z-rate*dt*(s.fist?15:13)));
-    if(!paused)shove(lamp.x,lamp.y,lamp.z+.18,0,0,(lamp.z-before)/dt,.45*Math.sqrt(lamp.size));
+  lamp.z+=(HOME_Z-lamp.z)*(1-Math.exp(-dt*3));
+  if(count===0)return;
+  if(count===2&&spanStart>0){
+    // Pull apart to expand, squeeze together to compress. Eased, so a noisy frame can't make it jump.
+    const target=clampSize(sizeStart*Math.pow(s.span/spanStart,1.15));
+    lamp.size+=(target-lamp.size)*(1-Math.exp(-dt*8));
+    // While expanding, the light's reach gently pushes nearby spheres back.
+    const growth=(lamp.size-lastSize)/Math.max(dt,1e-3);
+    if(!paused&&growth>.05)repel(lamp.x,lamp.y,lamp.z+.18,1.2+lamp.size*1.8,growth*.9,dt);
   }
-  if(count===2&&spanStart>0&&!s.bothFists)lamp.size=clampSize(sizeStart*s.span/spanStart);
+  lastSize=lamp.size;
+  // Dial: an open hand held tilted past ~35 degrees turns the light through its colours.
+  if(count===1&&!s.fist&&Math.abs(s.twist)>.6){lamp.hue=(lamp.hue+Math.sign(s.twist)*(Math.abs(s.twist)-.6)*2.4*dt+PALETTE_N*8)%PALETTE_N;hueTarget=null}
   let tx=s.x*width,ty=s.y*height;
-  if(now<easeUntil){const [cx,cy]=project(lamp.x,lamp.y,lamp.z),k=1-Math.exp(-dt*12);tx=cx+(tx-cx)*k;ty=cy+(ty-cy)*k;move(tx,ty,now,false);return}
-  move(tx,ty,now);
+  if(now<easeUntil){const [cx,cy]=project(lamp.x,lamp.y,lamp.z),k=1-Math.exp(-dt*10);move(cx+(tx-cx)*k,cy+(ty-cy)*k,now,false);return}
+  move(tx,ty,now,true,2.5);
 }
-// Two fists (or holding C) charge the orb and gather the spheres; opening them releases a blast.
+// One fist (or holding C) gathers: the light tightens and pulls the spheres in. Opening releases a blast.
 function chargeAndRelease(dt){
-  const charging=keyCharge||(hands.state.active&&hands.state.count===2&&hands.state.bothFists);
+  const charging=keyCharge||(hands.state.active&&hands.state.count===1&&hands.state.fist);
   const z=lamp.z+.18;
   if(charging){
-    if(!paused){lamp.charge=Math.min(1,lamp.charge+dt*.7);attract(lamp.x,lamp.y,z,.4+lamp.charge,dt)}
+    if(!paused){lamp.charge=Math.min(1,lamp.charge+dt*.6);attract(lamp.x,lamp.y,z,.4+lamp.charge,dt)}
   }else if(lamp.charge>0){
-    if(lamp.charge>.12&&!paused){burst(lamp.x,lamp.y,z,lamp.charge*(.7+.3*Math.sqrt(lamp.size)));lamp.flare=lamp.charge;lamp.boost=Math.max(lamp.boost,.55+.45*lamp.charge);say('Released')}
+    if(lamp.charge>.12&&!paused){burst(lamp.x,lamp.y,z,lamp.charge);lamp.flare=lamp.charge;lamp.boost=Math.max(lamp.boost,.5+.4*lamp.charge);say('Released')}
     lamp.charge=0;
   }
 }
-// Scroll to grow or shrink the light.
-canvas.addEventListener('wheel',e=>{e.preventDefault();lamp.size=clampSize(lamp.size*Math.exp(-e.deltaY*.0015))},{passive:false});
-// ?handsim drives synthetic hands for testing without a camera: one hand pushes, grabs and pulls,
-// then two hands stretch, squeeze, charge and release on a 22-second cycle.
+// Scroll to expand or compress the light.
+canvas.addEventListener('wheel',e=>{e.preventDefault();lamp.size=clampSize(lamp.size*Math.exp(-e.deltaY*.0012));lastSize=lamp.size},{passive:false});
+// ?handsim drives synthetic hands for testing without a camera, cycling through every gesture.
 if(new URLSearchParams(location.search).has('handsim')){
   setHandsUI(true);const t0=performance.now();
   const shape=(cx,cy,sc,fist,flip=1)=>{const pts=[[0,0]];
@@ -175,20 +183,19 @@ if(new URLSearchParams(location.search).has('handsim')){
       pts.push([mx,my]);for(const f of [.4,.7,1])pts.push(fist?[mx*.9,my+.03*f+.01]:[mx*1.08,my-len*f])}
     return pts.map(([x,y])=>({x:cx+x*sc*flip,y:cy+y*sc,z:0}))};
   window.__simPhase='';
-  (function sim(){const t=((performance.now()-t0)/1000)%22,list=[];
-    if(t<4){window.__simPhase='steer';list.push({side:'Right',lms:shape(.5+.2*Math.sin(t*1.2),.6,1,false)})}
-    else if(t<6){window.__simPhase='push';list.push({side:'Right',lms:shape(.5,.6,1+Math.min(1,(t-4)/1.2)*.9,false)})}
-    else if(t<8){window.__simPhase='open-back';list.push({side:'Right',lms:shape(.5,.6,1.9-Math.min(1,(t-6)/1.2)*.9,false)})}
-    else if(t<10){window.__simPhase='grab-pull';list.push({side:'Right',lms:shape(.5,.6,1.3-Math.min(1,(t-8)/1.2)*.6,true)})}
-    else if(t<15){window.__simPhase='two-hands';const sp=.12+.1*Math.sin((t-10)*1.25);
-      list.push({side:'Left',lms:shape(.5+sp,.6,1,false,-1)},{side:'Right',lms:shape(.5-sp,.6,1,false)})}
-    else if(t<19){window.__simPhase='two-fists';list.push({side:'Left',lms:shape(.62,.6,1,true,-1)},{side:'Right',lms:shape(.38,.6,1,true)})}
-    else if(t<20){window.__simPhase='release';list.push({side:'Left',lms:shape(.62,.6,1,false,-1)},{side:'Right',lms:shape(.38,.6,1,false)})}
+  (function sim(){const t=((performance.now()-t0)/1000)%21,list=[];
+    if(t<4){window.__simPhase='steer';list.push(shape(.5+.2*Math.sin(t*1.2),.6,1,false))}
+    else if(t<8){window.__simPhase='fist';list.push(shape(.5,.6,1,true))}
+    else if(t<9.5){window.__simPhase='release';list.push(shape(.5,.6,1,false))}
+    else if(t<12.5){window.__simPhase='apart';const sp=.12+.13*Math.min(1,(t-9.5)/2);list.push(shape(.5+sp,.6,1,false,-1),shape(.5-sp,.6,1,false))}
+    else if(t<15.5){window.__simPhase='squeeze';const sp=.25-.17*Math.min(1,(t-12.5)/2);list.push(shape(.5+sp,.6,1,false,-1),shape(.5-sp,.6,1,false))}
+    else if(t<19){window.__simPhase='dial';const a=.95,c=Math.cos(a),sn=Math.sin(a);list.push(shape(.5,.6,1,false).map(p=>({x:.5+((p.x-.5)*c-(p.y-.6)*sn*.75),y:.6+((p.x-.5)*sn/.75+(p.y-.6)*c),z:0})))}
     else window.__simPhase='none';
     hands.simulate(list);requestAnimationFrame(sim)})();
 }
 addEventListener('keydown',e=>{if(e.metaKey||e.ctrlKey||e.altKey)return;if(e.code==='Space'&&e.target.closest('button'))return;
   if(e.code==='KeyC'){e.preventDefault();keyCharge=true;return}
+  if(e.code==='KeyV'){e.preventDefault();if(!e.repeat){nextColour();say('Next colour')}return}
   const action={Space:'pause',KeyG:'gravity',KeyR:'reset',KeyH:'hands'}[e.code];if(action){e.preventDefault();if(!e.repeat)$(action).click();return}
   const dir={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];if(dir){e.preventDefault();const [x,y]=project(lamp.x,lamp.y,lamp.z);last=performance.now()-35;move(Math.max(0,Math.min(width,x+dir[0]*22)),Math.max(0,Math.min(height,y+dir[1]*22)),performance.now())}});
 document.addEventListener('visibilitychange',()=>{priorTime=0;last=null;acc=0});

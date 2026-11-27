@@ -8,8 +8,12 @@ import {brushedMap} from './optics.js';
 
 const FRONT=3, PANEL=3;
 // Warm tungsten at rest; a hard flick heats the orb toward white.
-// White plasma at rest; a hard flick charges it toward an electric blue-white.
-const REST=new T.Color(1,.98,.95), HOT=new T.Color(.8,.87,1), tint=new T.Color();
+// Plasma colours the dial moves through, as linear light colours. White first; a hard flick drives any
+// colour toward white-hot. Saturated colours are lifted so a blue light still lights the room.
+const PALETTE=[[1,.98,.95],[1,.6,.14],[1,.2,.05],[1,.16,.42],[.58,.18,1],[.18,.4,1],[.12,.85,1],[.22,1,.32]].map(c=>{
+  const col=new T.Color(...c),lum=.2126*col.r+.7152*col.g+.0722*col.b,k=Math.max(1,.55/lum);return col.multiplyScalar(Math.min(1.8,k))});
+const REST=new T.Color(), HOT=new T.Color(), tint=new T.Color(), WHITE_HOT=new T.Color(.88,.92,1);
+function paletteAt(h,out){const n=PALETTE.length,i=Math.floor(((h%n)+n)%n),f=((h%n)+n)%n-i,s=f*f*(3-2*f);return out.copy(PALETTE[i]).lerp(PALETTE[(i+1)%n],s)}
 const ORB_R=.36, ARC_MAX=4, ARC_PTS=20;
 
 const TIERS={
@@ -212,8 +216,8 @@ export async function startGPU(container){
     const v=(9+Math.random()*9)*(1+lamp.boost);arc.ribbon.material.color.setRGB(tint.r*v*.85,tint.g*v*.9,tint.b*v);
   }
   function updateArcs(o,dt,paused){
-    const charge=lamp.charge||0,reach=.9+lamp.boost*1.6+charge*1.8;
-    if(!paused&&Math.random()<dt*(1.1+lamp.boost*9+charge*10)){
+    const charge=lamp.charge||0,squeeze=Math.max(0,1-(lamp.size||1))*2,reach=.9+lamp.boost*1.6+charge*1.8+squeeze*.8;
+    if(!paused&&Math.random()<dt*(1.1+lamp.boost*9+charge*10+squeeze*7)){
       const free=arcs.find(a=>a.life<=0);
       if(free){
         let best=null,bd=reach;
@@ -272,18 +276,20 @@ export async function startGPU(container){
 
     const boost=lamp.boost,x=lamp.x,y=lamp.y,z=lamp.z+.18,charge=lamp.charge||0,sz=lamp.size||1;
     if(lamp.flare){flash=Math.min(2.5,flash+lamp.flare*2.2);lamp.flare=0}
+    paletteAt(lamp.hue||0,REST);HOT.copy(REST).lerp(WHITE_HOT,.7);
     tint.copy(REST).lerp(HOT,Math.min(1,boost*1.3));
     // Plasma is never perfectly steady: a faint, fast flicker makes every shadow shimmer.
     const s=now/1000,flicker=1+.045*Math.sin(s*31.7)*Math.sin(s*17.3+1.3)+.025*Math.sin(s*53.1+.7)+(Math.random()-.5)*.03;
     updateArcs(orb.position.set(x,y,z),Math.min(.05,dt/1000),paused);
-    light.position.set(x,y,z);light.color.copy(tint);light.intensity=260*(1+3*boost)*flicker*(1+flash*.6)*(1-.5*charge)*Math.pow(sz,.6);
-    // A bigger light source casts softer shadows.
-    light.shadow.radius=3*Math.max(.6,sz);
+    light.position.set(x,y,z);light.color.copy(tint);light.intensity=260*(1+3*boost)*flicker*(1+flash*.6)*(1-.5*charge)*Math.pow(sz,.2);
+    // A compressed light casts crisp shadows; an expanded one, softer (capped so shadows never smear).
+    light.shadow.radius=1.4+2.4*Math.min(1,Math.max(0,(sz-.5)/1.5));
     envLight.position.copy(light.position);envLight.color.copy(tint);envLight.intensity=light.intensity;
     orb.scale.setScalar(sz*(1+boost*.3)*(1+(flicker-1)*.5)*(1-.3*charge));
-    uHeat.value=boost+flash*.35+charge*.9;uTint.value.copy(tint);
+    const squeeze=Math.max(0,1-sz)*2;
+    uHeat.value=boost+flash*.35+charge*.9+squeeze*.7;uTint.value.copy(tint);
     halo.position.set(x,y,z);halo.scale.setScalar((7.5+boost*4)*Math.sqrt(sz));
-    const hv=.6*(1+1.2*boost)*flicker*(1+flash*.5);halo.material.color.setRGB(tint.r*hv,tint.g*hv,tint.b*hv);
+    const hv=.6*(1+1.2*boost)*flicker*(1+flash*.5)/Math.sqrt(sz);halo.material.color.setRGB(tint.r*hv,tint.g*hv,tint.b*hv);
     corona.position.set(x,y,z);corona.scale.setScalar((2+boost*1.3)*flicker*sz);
     const cv=1.9*(1+1.3*boost)*flicker;corona.material.color.setRGB(tint.r*cv,tint.g*cv,tint.b*cv);
     tendrils.position.set(x,y,z);tendrils.scale.setScalar((3.3+boost*2.4)*(1-.3*charge)*sz);

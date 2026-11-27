@@ -10,8 +10,9 @@ The room opens in zero gravity. Switch **Gravity** on and watch the spheres boun
 | --- | --- |
 | Mouse or one-finger drag | Move the light. Faster passes impart more momentum. |
 | **Hands** button or H | Steer the light with your hand through the camera. |
-| Hold C | Charge the light, gathering the spheres. Release to blast them outward. |
-| Scroll wheel | Grow or shrink the light. |
+| Hold C | Gather the spheres around the light. Release to blast them outward. |
+| Scroll wheel | Expand or compress the light. |
+| V | Next light colour. |
 | Arrow keys | Move the light with the keyboard. |
 | G | Toggle gravity. |
 | Space | Pause or resume the simulation. |
@@ -21,19 +22,22 @@ The room opens in zero gravity. Switch **Gravity** on and watch the spheres boun
 
 Switch on **Hands** and the camera follows up to two hands. Video stays on your device. The hand tracker (Google's MediaPipe) downloads the first time you switch it on, so that step needs a connection.
 
+Each gesture is a clear state with an effect you can see right away. Closing pulls in and opening lets go. Nothing depends on how far your hand is from the camera.
+
 **One hand**
 
-- **Steer** with your palm. The light follows it, and fast sweeps flare the light and scatter the spheres.
-- **Push an open palm toward the screen** to send the light away. It stays where you leave it, so pull your hand back and push again to send it farther.
-- **Make a fist and pull back** to grab the light and bring it closer.
+- **Open hand: steer.** The light follows your palm. Fast sweeps flare it and scatter the spheres.
+- **Make a fist: gather.** The light tightens and dims, and the spheres are drawn into a slow swirl around it.
+- **Open your fist: release.** A blast throws them outward. The longer you held, the bigger the blast.
+- **Tilt your open hand like turning a dial: change colour.** Hold it tilted and the light glides through white, gold, ember, rose, violet, electric blue, cyan and green. Tilt the other way to go back. Bring your hand upright to keep the colour. The whole chamber takes on the light's colour.
 
 **Two hands**
 
-- **Hold the light between your hands.** It sits at the midpoint of your palms.
-- **Spread your hands** to grow it and **bring them together** to shrink it. A bigger light shines brighter and casts softer shadows.
-- **Close both fists** to charge it. It dims and draws the spheres into a slow swirl. **Open both hands** to release a blast. The longer the charge, the bigger the blast.
+- **Hold the light between your palms.** It sits at their midpoint.
+- **Pull apart: expand.** The light grows into a big, soft plasma ball and gently pushes the spheres back.
+- **Squeeze together: compress.** The light shrinks to a small, white-hot point that crackles with more arcs and casts crisp shadows.
 
-A small preview in the corner shows what the camera sees. On a computer, scroll to resize the light and hold C to charge. Add `?handsim` to the address to drive the light with simulated hands for testing.
+The light stays on one plane in the middle of the chamber and keeps clear of the walls, so shadows stay believable. A small preview in the corner shows what the camera sees. On a computer, scroll to expand or compress, press V for the next colour, and hold C to gather (release to blast). Add `?handsim` to the address to drive the light with simulated hands for testing.
 
 ## Run locally
 
