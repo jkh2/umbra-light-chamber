@@ -11,6 +11,7 @@ The room opens in zero gravity. Switch **Gravity** on and watch the spheres boun
 | Mouse or one-finger drag | Move the light. Faster passes impart more momentum. |
 | **Hands** button or H | Steer the light with your hand through the camera. |
 | Hold C | Charge the light, gathering the spheres. Release to blast them outward. |
+| Scroll wheel | Grow or shrink the light. |
 | Arrow keys | Move the light with the keyboard. |
 | G | Toggle gravity. |
 | Space | Pause or resume the simulation. |
@@ -18,14 +19,21 @@ The room opens in zero gravity. Switch **Gravity** on and watch the spheres boun
 
 ## Hand control
 
-Switch on **Hands** and the camera follows your hand. Video stays on your device. The hand tracker (Google's MediaPipe) downloads the first time you switch it on, so that step needs a connection.
+Switch on **Hands** and the camera follows up to two hands. Video stays on your device. The hand tracker (Google's MediaPipe) downloads the first time you switch it on, so that step needs a connection.
+
+**One hand**
 
 - **Steer** with your palm. The light follows it, and fast sweeps flare the light and scatter the spheres.
-- **Reach toward the screen** to push the light deeper into the chamber, and pull back to bring it forward.
-- **Make a fist** to charge the light. It dims and draws the spheres into a slow swirl around it.
-- **Open your hand** to release a blast that throws them outward. The longer the charge, the bigger the blast.
+- **Push an open palm toward the screen** to send the light away. It stays where you leave it, so pull your hand back and push again to send it farther.
+- **Make a fist and pull back** to grab the light and bring it closer.
 
-A small preview in the corner shows what the camera sees. Add `?handsim` to the address to drive the light with a simulated hand for testing.
+**Two hands**
+
+- **Hold the light between your hands.** It sits at the midpoint of your palms.
+- **Spread your hands** to grow it and **bring them together** to shrink it. A bigger light shines brighter and casts softer shadows.
+- **Close both fists** to charge it. It dims and draws the spheres into a slow swirl. **Open both hands** to release a blast. The longer the charge, the bigger the blast.
+
+A small preview in the corner shows what the camera sees. On a computer, scroll to resize the light and hold C to charge. Add `?handsim` to the address to drive the light with simulated hands for testing.
 
 ## Run locally
 

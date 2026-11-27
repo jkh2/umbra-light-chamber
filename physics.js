@@ -1,6 +1,6 @@
 // One simulation unit represents ten millimeters. Hollow shells have mass proportional to surface area.
 export const depth=8, eye=23, fov=2*Math.tan(Math.PI*22/180), count=420;
-export const balls=[], lamp={x:-1.75,y:.25,z:1.6,boost:0,charge:0,flare:0};
+export const balls=[], lamp={x:-1.75,y:.25,z:1.6,boost:0,charge:0,flare:0,size:1};
 let sorted=[];
 let halfWidth=14, floor=-6.9, ceiling=7.2;
 export function setBounds(aspect){halfWidth=Math.max(3.6,eye*fov*.5*aspect);floor=-eye*fov*.405;ceiling=eye*fov*.46}
@@ -65,7 +65,7 @@ export function sweep(ax,ay,bx,by,seconds){
   for(const b of balls){
     const k=(eye-b.z)/(eye-lamp.z),px=b.x/k,py=b.y/k;
     const t=Math.max(0,Math.min(1,((px-ax)*dx+(py-ay)*dy)/len2));
-    const ex=px-ax-dx*t,ey=py-ay-dy*t,dist=Math.hypot(ex,ey),reach=b.r/k+.26;
+    const ex=px-ax-dx*t,ey=py-ay-dy*t,dist=Math.hypot(ex,ey),reach=b.r/k+.26*Math.sqrt(lamp.size);
     if(dist>=reach)continue;
     const len=Math.sqrt(len2),strength=impulse*(1-dist/reach)*Math.min(1,len/(reach*.65))*.95;
     let nx=dx/len*.78+ex/reach*.9,ny=dy/len*.78+ey/reach*.9,nz=(b.z>lamp.z?1:-1)*.42;

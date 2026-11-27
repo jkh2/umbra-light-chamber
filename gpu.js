@@ -192,7 +192,7 @@ export async function startGPU(container){
   let flash=0;
   function strike(arc,o){
     const b=arc.ball;to.set(b.x,b.y,b.z);seg.subVectors(to,o);const L=seg.length();seg.divideScalar(L);
-    from.copy(o).addScaledVector(seg,ORB_R*.9);to.addScaledVector(seg,-b.r*.98);
+    from.copy(o).addScaledVector(seg,ORB_R*.9*(lamp.size||1));to.addScaledVector(seg,-b.r*.98);
     const len=from.distanceTo(to);
     u1.set(seg.y,-seg.x,0);if(u1.lengthSq()<1e-6)u1.set(1,0,0);u1.normalize();u2.crossVectors(seg,u1);
     // Midpoint displacement, re-rolled every frame so the bolt crackles.
@@ -218,7 +218,7 @@ export async function startGPU(container){
       if(free){
         let best=null,bd=reach;
         for(const b of balls){if(b.r<.1||arcs.some(a=>a.life>0&&a.ball===b))continue;
-          const d=Math.hypot(b.x-o.x,b.y-o.y,b.z-o.z)-b.r-ORB_R;if(d<bd*(.6+Math.random()*.4)){bd=d;best=b}}
+          const d=Math.hypot(b.x-o.x,b.y-o.y,b.z-o.z)-b.r-ORB_R*(lamp.size||1);if(d<bd*(.6+Math.random()*.4)){bd=d;best=b}}
         if(best){free.ball=best;free.life=.07+Math.random()*.16;flash=Math.min(1.2,flash+.45+lamp.boost*.5);
           // A struck sphere gets a small electrostatic kick away from the orb.
           const dx=best.x-o.x,dy=best.y-o.y,dz=best.z-o.z,d=Math.hypot(dx,dy,dz)||1,k=(.35+lamp.boost*.9)/Math.sqrt(best.m+.05)*.4;
@@ -270,22 +270,24 @@ export async function startGPU(container){
     for(let i=0;i<balls.length;i++){const b=balls[i];size.setScalar(b.r);pos.set(b.x,b.y,b.z);rot.set(b.qx,b.qy,b.qz,b.qw);m.compose(pos,rot,size);mesh.setMatrixAt(i,m)}
     mesh.instanceMatrix.needsUpdate=true;
 
-    const boost=lamp.boost,x=lamp.x,y=lamp.y,z=lamp.z+.18,charge=lamp.charge||0;
+    const boost=lamp.boost,x=lamp.x,y=lamp.y,z=lamp.z+.18,charge=lamp.charge||0,sz=lamp.size||1;
     if(lamp.flare){flash=Math.min(2.5,flash+lamp.flare*2.2);lamp.flare=0}
     tint.copy(REST).lerp(HOT,Math.min(1,boost*1.3));
     // Plasma is never perfectly steady: a faint, fast flicker makes every shadow shimmer.
     const s=now/1000,flicker=1+.045*Math.sin(s*31.7)*Math.sin(s*17.3+1.3)+.025*Math.sin(s*53.1+.7)+(Math.random()-.5)*.03;
     updateArcs(orb.position.set(x,y,z),Math.min(.05,dt/1000),paused);
-    light.position.set(x,y,z);light.color.copy(tint);light.intensity=260*(1+3*boost)*flicker*(1+flash*.6)*(1-.5*charge);
+    light.position.set(x,y,z);light.color.copy(tint);light.intensity=260*(1+3*boost)*flicker*(1+flash*.6)*(1-.5*charge)*Math.pow(sz,.6);
+    // A bigger light source casts softer shadows.
+    light.shadow.radius=3*Math.max(.6,sz);
     envLight.position.copy(light.position);envLight.color.copy(tint);envLight.intensity=light.intensity;
-    orb.scale.setScalar((1+boost*.3)*(1+(flicker-1)*.5)*(1-.3*charge));
+    orb.scale.setScalar(sz*(1+boost*.3)*(1+(flicker-1)*.5)*(1-.3*charge));
     uHeat.value=boost+flash*.35+charge*.9;uTint.value.copy(tint);
-    halo.position.set(x,y,z);halo.scale.setScalar(7.5+boost*4);
+    halo.position.set(x,y,z);halo.scale.setScalar((7.5+boost*4)*Math.sqrt(sz));
     const hv=.6*(1+1.2*boost)*flicker*(1+flash*.5);halo.material.color.setRGB(tint.r*hv,tint.g*hv,tint.b*hv);
-    corona.position.set(x,y,z);corona.scale.setScalar((2+boost*1.3)*flicker);
+    corona.position.set(x,y,z);corona.scale.setScalar((2+boost*1.3)*flicker*sz);
     const cv=1.9*(1+1.3*boost)*flicker;corona.material.color.setRGB(tint.r*cv,tint.g*cv,tint.b*cv);
-    tendrils.position.set(x,y,z);tendrils.scale.setScalar((3.3+boost*2.4)*(1-.3*charge));
-    streak.position.set(x,y,z);streak.scale.set(5+boost*8,.16,1);
+    tendrils.position.set(x,y,z);tendrils.scale.setScalar((3.3+boost*2.4)*(1-.3*charge)*sz);
+    streak.position.set(x,y,z);streak.scale.set((5+boost*8)*Math.sqrt(sz),.16*Math.sqrt(sz),1);
     streak.material.color.setRGB(tint.r*(.35+boost*.9),tint.g*(.35+boost*.9),tint.b*(.4+boost*.9));
 
     // Reflections refresh every few frames; shadows are rendered once, for the main view only.

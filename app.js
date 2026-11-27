@@ -109,7 +109,7 @@ for(const name of ['pointerup','pointercancel','lostpointercapture','pointerleav
 function say(s){$('announce').textContent=s}
 $('gravity').onclick=()=>{gravity=!gravity;$('gravity').setAttribute('aria-checked',gravity);say(gravity?'Gravity on':'Gravity off')};
 $('pause').onclick=()=>{paused=!paused;$('state').textContent=paused?'Paused':'Live';document.body.classList.toggle('paused',paused);$('pause').setAttribute('aria-label',paused?'Resume simulation':'Pause simulation');$('pause').title=paused?'Resume (Space)':'Pause (Space)';$('pauseIcon').innerHTML=paused?'<path d="m7 4 12 8-12 8z"/>':'<path d="M8 5v14M16 5v14"/>';say(paused?'Simulation paused':'Simulation running')};
-$('reset').onclick=()=>{reset();homeLamp();last=null;acc=0;motionTarget=lamp.boost=0;say('Spheres reset')};
+$('reset').onclick=()=>{reset();homeLamp();lamp.size=1;lamp.z=HOME_Z;last=null;acc=0;motionTarget=lamp.boost=0;say('Spheres reset')};
 if(!document.fullscreenEnabled)$('fullscreen').disabled=true;
 $('fullscreen').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch{say('Fullscreen unavailable')}};
 document.addEventListener('fullscreenchange',()=>{$('fullscreen').setAttribute('aria-label',document.fullscreenElement?'Exit fullscreen':'Enter fullscreen')});
@@ -117,8 +117,8 @@ if(matchMedia('(pointer: coarse)').matches)$('hint').textContent='Swipe the ligh
 const defaultHint=$('hint').textContent;
 
 // ---- Hands ----
-const hands=createHands({video:$('handvideo'),overlay:$('handlines'),onStatus:(msg,isError)=>{
-  if(msg==='ready'){$('hint').textContent='Steer with your palm. Reach toward the screen to go deeper. Make a fist to charge, open your hand to release.';say('Hand control on');return}
+const hands=createHands({video:$('handvideo'),overlay:$('handlines'),lostMs:new URLSearchParams(location.search).has('handsim')?3000:300,onStatus:(msg,isError)=>{
+  if(msg==='ready'){$('hint').textContent='Steer with your palm. Push it toward the screen to send the light away; make a fist and pull back to bring it closer. Hold it between two hands to stretch or squeeze it, and close both fists to charge.';say('Hand control on');return}
   $('hint').textContent=msg;if(isError){say(msg);setHandsUI(false)}
 }});
 function setHandsUI(on){document.documentElement.dataset.hands=on?'on':'off';$('hands').setAttribute('aria-checked',on);if(!on)$('hint').textContent=defaultHint}
@@ -126,43 +126,66 @@ $('hands').onclick=async()=>{
   if(hands.state.active){hands.stop();setHandsUI(false);say('Hand control off');return}
   setHandsUI(true);if(!await hands.start())setHandsUI(false);
 };
+const SIZE_MIN=.4,SIZE_MAX=3.2,clampSize=v=>Math.max(SIZE_MIN,Math.min(SIZE_MAX,v));
+let handCount=0,easeUntil=0,spanStart=0,sizeStart=1;
 function steerByHand(dt){
-  const s=hands.state;
-  if(s.active&&s.present){
-    // Depth follows reach; the light keeps its place on screen while it travels in or out.
-    const target=Math.max(-6.5,Math.min(6.5,HOME_Z-s.depth*8.5)),before=lamp.z;
-    lamp.z+=(target-lamp.z)*(1-Math.exp(-dt*9));
-    if(!paused&&dt>0)shove(lamp.x,lamp.y,lamp.z+.18,0,0,(lamp.z-before)/dt,.45);
-    if(!handWasPresent)last=null;
-    move(s.x*width,s.y*height,performance.now());
-  }else{
-    if(handWasPresent)last=null;
-    if(!s.active)lamp.z+=(HOME_Z-lamp.z)*(1-Math.exp(-dt*3));
+  const s=hands.state,now=performance.now(),count=s.active?s.count:0;
+  if(count!==handCount){
+    // Switching between one and two hands moves the steering point; glide there instead of jumping.
+    last=null;easeUntil=now+400;
+    if(count===2){spanStart=s.span;sizeStart=lamp.size}
+    handCount=count;
   }
-  handWasPresent=s.active&&s.present;
+  if(count===0){if(!s.active)lamp.z+=(HOME_Z-lamp.z)*(1-Math.exp(-dt*3));return}
+  if(count===1&&dt>0){
+    // Push an open palm toward the screen to send the light away; grab with a fist and pull back to
+    // bring it closer (a grabbed light follows both ways). Slow drift below the deadband is ignored.
+    let rate=s.reach;const dead=.22;
+    rate=Math.abs(rate)<dead?0:rate-Math.sign(rate)*dead;
+    if(!s.fist&&rate<0)rate=0;
+    const before=lamp.z;
+    lamp.z=Math.max(-6.5,Math.min(6.5,lamp.z-rate*dt*(s.fist?15:13)));
+    if(!paused)shove(lamp.x,lamp.y,lamp.z+.18,0,0,(lamp.z-before)/dt,.45*Math.sqrt(lamp.size));
+  }
+  if(count===2&&spanStart>0&&!s.bothFists)lamp.size=clampSize(sizeStart*s.span/spanStart);
+  let tx=s.x*width,ty=s.y*height;
+  if(now<easeUntil){const [cx,cy]=project(lamp.x,lamp.y,lamp.z),k=1-Math.exp(-dt*12);tx=cx+(tx-cx)*k;ty=cy+(ty-cy)*k;move(tx,ty,now,false);return}
+  move(tx,ty,now);
 }
-// Fist (or holding C) charges the orb and gathers the spheres; letting go releases a blast.
+// Two fists (or holding C) charge the orb and gather the spheres; opening them releases a blast.
 function chargeAndRelease(dt){
-  const charging=keyCharge||(hands.state.present&&hands.state.fist);
+  const charging=keyCharge||(hands.state.active&&hands.state.count===2&&hands.state.bothFists);
   const z=lamp.z+.18;
   if(charging){
     if(!paused){lamp.charge=Math.min(1,lamp.charge+dt*.7);attract(lamp.x,lamp.y,z,.4+lamp.charge,dt)}
   }else if(lamp.charge>0){
-    if(lamp.charge>.12&&!paused){burst(lamp.x,lamp.y,z,lamp.charge);lamp.flare=lamp.charge;lamp.boost=Math.max(lamp.boost,.55+.45*lamp.charge);say('Released')}
+    if(lamp.charge>.12&&!paused){burst(lamp.x,lamp.y,z,lamp.charge*(.7+.3*Math.sqrt(lamp.size)));lamp.flare=lamp.charge;lamp.boost=Math.max(lamp.boost,.55+.45*lamp.charge);say('Released')}
     lamp.charge=0;
   }
 }
-// ?handsim feeds a synthetic hand (sweeping, reaching in and out, making a fist) for testing without a camera.
+// Scroll to grow or shrink the light.
+canvas.addEventListener('wheel',e=>{e.preventDefault();lamp.size=clampSize(lamp.size*Math.exp(-e.deltaY*.0015))},{passive:false});
+// ?handsim drives synthetic hands for testing without a camera: one hand pushes, grabs and pulls,
+// then two hands stretch, squeeze, charge and release on a 22-second cycle.
 if(new URLSearchParams(location.search).has('handsim')){
   setHandsUI(true);const t0=performance.now();
-  const shape=(cx,cy,sc,fist)=>{const pts=[[0,0]];
+  const shape=(cx,cy,sc,fist,flip=1)=>{const pts=[[0,0]];
     pts.push([-.05,-.03],[-.08,-.06],[-.1,-.09],fist?[-.06,-.1]:[-.12,-.12]);
     for(const [mx,len] of [[-.035,.1],[0,.11],[.035,.1],[.065,.08]]){const my=-.12;
       pts.push([mx,my]);for(const f of [.4,.7,1])pts.push(fist?[mx*.9,my+.03*f+.01]:[mx*1.08,my-len*f])}
-    return pts.map(([x,y])=>({x:cx+x*sc,y:cy+y*sc,z:0}))};
-  (function sim(){const t=(performance.now()-t0)/1000;
-    const sc=1+.38*Math.sin(t*.45),fist=(t%11)>5.5&&(t%11)<8;
-    hands.simulate(shape(.5+.22*Math.sin(t*.6),.58+.12*Math.sin(t*1.05),sc,fist));requestAnimationFrame(sim)})();
+    return pts.map(([x,y])=>({x:cx+x*sc*flip,y:cy+y*sc,z:0}))};
+  window.__simPhase='';
+  (function sim(){const t=((performance.now()-t0)/1000)%22,list=[];
+    if(t<4){window.__simPhase='steer';list.push({side:'Right',lms:shape(.5+.2*Math.sin(t*1.2),.6,1,false)})}
+    else if(t<6){window.__simPhase='push';list.push({side:'Right',lms:shape(.5,.6,1+Math.min(1,(t-4)/1.2)*.9,false)})}
+    else if(t<8){window.__simPhase='open-back';list.push({side:'Right',lms:shape(.5,.6,1.9-Math.min(1,(t-6)/1.2)*.9,false)})}
+    else if(t<10){window.__simPhase='grab-pull';list.push({side:'Right',lms:shape(.5,.6,1.3-Math.min(1,(t-8)/1.2)*.6,true)})}
+    else if(t<15){window.__simPhase='two-hands';const sp=.12+.1*Math.sin((t-10)*1.25);
+      list.push({side:'Left',lms:shape(.5+sp,.6,1,false,-1)},{side:'Right',lms:shape(.5-sp,.6,1,false)})}
+    else if(t<19){window.__simPhase='two-fists';list.push({side:'Left',lms:shape(.62,.6,1,true,-1)},{side:'Right',lms:shape(.38,.6,1,true)})}
+    else if(t<20){window.__simPhase='release';list.push({side:'Left',lms:shape(.62,.6,1,false,-1)},{side:'Right',lms:shape(.38,.6,1,false)})}
+    else window.__simPhase='none';
+    hands.simulate(list);requestAnimationFrame(sim)})();
 }
 addEventListener('keydown',e=>{if(e.metaKey||e.ctrlKey||e.altKey)return;if(e.code==='Space'&&e.target.closest('button'))return;
   if(e.code==='KeyC'){e.preventDefault();keyCharge=true;return}
