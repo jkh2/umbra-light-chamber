@@ -1,14 +1,16 @@
 // The chamber, the spheres and the orb share one lit 3D scene. The orb is a real emitter:
 // it lights the room, casts every sphere's shadow, appears in the steel, and blooms.
 import * as T from 'three/webgpu';
-import {pass,min,vec3} from 'three/tsl';
+import {pass,min,vec3,float,Fn,uniform,time,positionLocal,normalView,positionViewDirection,uv,mx_fractal_noise_float,abs,pow,mix,dot,length,max,clamp} from 'three/tsl';
 import {bloom} from './vendor/addons/BloomNode.js';
 import {eye,balls,lamp,count,bounds,depth} from './physics.js';
 import {brushedMap} from './optics.js';
 
 const FRONT=3, PANEL=3;
 // Warm tungsten at rest; a hard flick heats the orb toward white.
-const WARM=new T.Color(1,.84,.64), HOT=new T.Color(.93,.95,1), tint=new T.Color();
+// White plasma at rest; a hard flick charges it toward an electric blue-white.
+const REST=new T.Color(1,.98,.95), HOT=new T.Color(.8,.87,1), tint=new T.Color();
+const ORB_R=.36, ARC_MAX=4, ARC_PTS=20;
 
 const TIERS={
   high:{ratio:1.75,shadow:1024,env:128,envEvery:2,bloomRes:1,glints:true},
@@ -141,11 +143,98 @@ export async function startGPU(container){
   light.shadow.camera.near=.05;light.shadow.camera.far=45;light.shadow.bias=-.0006;light.shadow.normalBias=.012;light.shadow.radius=3;
   light.shadow.autoUpdate=false;scene.add(light);
   const envLight=new T.PointLight(0xfff0d8,260,0,2);envScene.add(envLight);
-  const orbMat=new T.MeshBasicMaterial({color:0xffffff});
-  const orb=new T.Mesh(new T.SphereGeometry(.17,32,20),orbMat);orb.castShadow=false;scene.add(orb);
+  // Plasma body: two layers of drifting turbulence boil across the surface, ridged into bright
+  // filaments. The face is blown out white; toward the limb the churning shows and cools to blue.
+  const uHeat=uniform(0),uTint=uniform(new T.Color(1,1,1));
+  const orbMat=new T.MeshBasicNodeMaterial();
+  orbMat.colorNode=Fn(()=>{
+    const facing=abs(dot(normalView,positionViewDirection)),edge=float(1).sub(facing);
+    const p=positionLocal.mul(5.4),t=time.mul(.85);
+    const n1=mx_fractal_noise_float(p.add(vec3(t,t.mul(.7),t.mul(-.45))),4,2,.5);
+    const n2=mx_fractal_noise_float(p.mul(2.3).sub(vec3(t.mul(.6),t.mul(-1.2),t.mul(.9))),3,2,.5);
+    const filaments=pow(float(1).sub(abs(n1.add(n2.mul(.55)))),7);
+    const churn=n1.mul(.5).add(.5);
+    const core=pow(facing,4).mul(2.6).add(.45);
+    const b=core.add(filaments.mul(2.6)).add(churn.mul(churn).mul(1.3)).mul(uHeat.mul(1.6).add(1));
+    return mix(vec3(1,1,1),vec3(.58,.68,1),pow(edge,1.6)).mul(b).mul(uTint);
+  })();
+  const orb=new T.Mesh(new T.SphereGeometry(ORB_R,48,32),orbMat);orb.castShadow=false;scene.add(orb);
+  // Tendrils: thin ridged filaments, sampled by direction so they radiate, drifting outward over time.
+  const tendrilMat=new T.SpriteNodeMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending});
+  tendrilMat.colorNode=Fn(()=>{
+    const q=uv().sub(.5).mul(2),r=length(q),dir=q.div(max(r,.0001)),t=time;
+    const a=mx_fractal_noise_float(vec3(dir.x.mul(2.6),dir.y.mul(2.6),t.mul(.9).sub(r.mul(2.4))),3,2,.55);
+    const b=mx_fractal_noise_float(vec3(dir.x.mul(5.1).add(7),dir.y.mul(5.1),t.mul(-1.3).sub(r.mul(3.1))),2,2,.5);
+    const threads=pow(float(1).sub(abs(a)),10).add(pow(float(1).sub(abs(b)),14).mul(.6));
+    const reach=pow(clamp(float(1).sub(r),0,1),uHeat.mul(-1.1).add(2.4));
+    const inner=clamp(r.sub(.12).mul(6),0,1);
+    return mix(vec3(1,1,1),vec3(.55,.6,1),clamp(r.mul(1.4),0,1)).mul(threads.mul(reach).mul(inner).mul(uHeat.mul(1.6).add(2.1))).mul(uTint);
+  })();
+  const tendrils=new T.Sprite(tendrilMat);tendrils.castShadow=false;scene.add(tendrils);
+
+  // Arcs: when steel drifts close, a jagged filament jumps from the orb to it.
+  const ribbonTex=(()=>{const c=document.createElement('canvas');c.width=64;c.height=4;const g=c.getContext('2d');
+    const gr=g.createLinearGradient(0,0,64,0);
+    for(const [t,a] of [[0,0],[.25,.06],[.4,.22],[.47,.75],[.5,1],[.53,.75],[.6,.22],[.75,.06],[1,0]])gr.addColorStop(t,`rgba(255,255,255,${a})`);
+    g.fillStyle=gr;g.fillRect(0,0,64,4);const tx=new T.CanvasTexture(c);tx.colorSpace=T.SRGBColorSpace;return tx})();
+  const arcs=[];
+  for(let i=0;i<ARC_MAX;i++){
+    const geo=new T.BufferGeometry(),posA=new Float32Array(ARC_PTS*6),uvA=new Float32Array(ARC_PTS*4),idx=[];
+    for(let j=0;j<ARC_PTS;j++){uvA.set([0,j/(ARC_PTS-1),1,j/(ARC_PTS-1)],j*4);if(j<ARC_PTS-1){const k=j*2;idx.push(k,k+1,k+2,k+1,k+3,k+2)}}
+    geo.setAttribute('position',new T.BufferAttribute(posA,3).setUsage(T.DynamicDrawUsage));
+    geo.setAttribute('uv',new T.BufferAttribute(uvA,2));geo.setIndex(idx);
+    const mat=new T.MeshBasicMaterial({map:ribbonTex,blending:T.AdditiveBlending,transparent:true,depthWrite:false,side:T.DoubleSide});
+    const ribbon=new T.Mesh(geo,mat);ribbon.frustumCulled=false;ribbon.visible=false;ribbon.castShadow=false;scene.add(ribbon);
+    arcs.push({ribbon,pos:posA,life:0,ball:null});
+  }
+  const path=Array.from({length:ARC_PTS},()=>new T.Vector3()),seg=new T.Vector3(),u1=new T.Vector3(),u2=new T.Vector3(),
+    tan=new T.Vector3(),side=new T.Vector3(),toCam=new T.Vector3(),from=new T.Vector3(),to=new T.Vector3();
+  let flash=0;
+  function strike(arc,o){
+    const b=arc.ball;to.set(b.x,b.y,b.z);seg.subVectors(to,o);const L=seg.length();seg.divideScalar(L);
+    from.copy(o).addScaledVector(seg,ORB_R*.9);to.addScaledVector(seg,-b.r*.98);
+    const len=from.distanceTo(to);
+    u1.set(seg.y,-seg.x,0);if(u1.lengthSq()<1e-6)u1.set(1,0,0);u1.normalize();u2.crossVectors(seg,u1);
+    // Midpoint displacement, re-rolled every frame so the bolt crackles.
+    const off=new Float32Array(ARC_PTS*2);
+    for(let step=ARC_PTS-1,amp=len*.22;step>1;step>>=1,amp*=.55)
+      for(let j=step>>1;j<ARC_PTS-1;j+=step){const a=j-(step>>1),c=Math.min(ARC_PTS-1,j+(step>>1));
+        off[j*2]=(off[a*2]+off[c*2])/2+(Math.random()-.5)*amp;off[j*2+1]=(off[a*2+1]+off[c*2+1])/2+(Math.random()-.5)*amp}
+    for(let j=0;j<ARC_PTS;j++){const t=j/(ARC_PTS-1),f=Math.sin(Math.PI*t);
+      path[j].copy(from).lerp(to,t).addScaledVector(u1,off[j*2]*f*1.6).addScaledVector(u2,off[j*2+1]*f*1.6)}
+    const width=.1+lamp.boost*.06;
+    for(let j=0;j<ARC_PTS;j++){
+      tan.subVectors(path[Math.min(ARC_PTS-1,j+1)],path[Math.max(0,j-1)]).normalize();
+      toCam.subVectors(cam.position,path[j]);side.crossVectors(tan,toCam).normalize().multiplyScalar(width*(1-.5*Math.abs(j/(ARC_PTS-1)-.5)));
+      arc.pos.set([path[j].x-side.x,path[j].y-side.y,path[j].z-side.z,path[j].x+side.x,path[j].y+side.y,path[j].z+side.z],j*6);
+    }
+    arc.ribbon.geometry.attributes.position.needsUpdate=true;
+    const v=(9+Math.random()*9)*(1+lamp.boost);arc.ribbon.material.color.setRGB(tint.r*v*.85,tint.g*v*.9,tint.b*v);
+  }
+  function updateArcs(o,dt,paused){
+    const reach=.9+lamp.boost*1.6;
+    if(!paused&&Math.random()<dt*(1.1+lamp.boost*9)){
+      const free=arcs.find(a=>a.life<=0);
+      if(free){
+        let best=null,bd=reach;
+        for(const b of balls){if(b.r<.1||arcs.some(a=>a.life>0&&a.ball===b))continue;
+          const d=Math.hypot(b.x-o.x,b.y-o.y,b.z-o.z)-b.r-ORB_R;if(d<bd*(.6+Math.random()*.4)){bd=d;best=b}}
+        if(best){free.ball=best;free.life=.07+Math.random()*.16;flash=Math.min(1.2,flash+.45+lamp.boost*.5);
+          // A struck sphere gets a small electrostatic kick away from the orb.
+          const dx=best.x-o.x,dy=best.y-o.y,dz=best.z-o.z,d=Math.hypot(dx,dy,dz)||1,k=(.35+lamp.boost*.9)/Math.sqrt(best.m+.05)*.4;
+          best.vx+=dx/d*k;best.vy+=dy/d*k;best.vz+=dz/d*k}
+      }
+    }
+    for(const a of arcs){
+      if(a.life>0&&!paused)a.life-=dt;
+      a.ribbon.visible=a.life>0&&!!a.ball;
+      if(a.ribbon.visible)strike(a,o);
+    }
+    flash*=Math.exp(-dt*22);
+  }
   const halo=new T.Sprite(new T.SpriteMaterial({map:glowSprite(14),blending:T.AdditiveBlending,depthWrite:false,transparent:true}));
   halo.castShadow=false;scene.add(halo);
-  // A tight, bright corona right around the core makes the orb unmistakably the source.
+  // A soft, bright corona right around the body makes the orb unmistakably the source.
   const corona=new T.Sprite(new T.SpriteMaterial({map:glowSprite(46),blending:T.AdditiveBlending,depthWrite:false,transparent:true}));
   corona.castShadow=false;scene.add(corona);
   const streak=new T.Sprite(new T.SpriteMaterial({map:streakSprite(),blending:T.AdditiveBlending,depthWrite:false,transparent:true}));
@@ -171,7 +260,7 @@ export async function startGPU(container){
   }
   document.documentElement.dataset.quality=tierName;
 
-  function render(width,height){
+  function render(width,height,paused=false){
     const now=performance.now(),dt=now-last;last=now;
     // Step down gracefully if the device is struggling (skip tab-switch gaps).
     if(dt<250){if(dt>30)slow++;else slow=Math.max(0,slow-1)}
@@ -182,16 +271,20 @@ export async function startGPU(container){
     mesh.instanceMatrix.needsUpdate=true;
 
     const boost=lamp.boost,x=lamp.x,y=lamp.y,z=lamp.z+.18;
-    tint.copy(WARM).lerp(HOT,Math.min(1,boost*1.3));
-    light.position.set(x,y,z);light.color.copy(tint);light.intensity=260*(1+3*boost);
+    tint.copy(REST).lerp(HOT,Math.min(1,boost*1.3));
+    // Plasma is never perfectly steady: a faint, fast flicker makes every shadow shimmer.
+    const s=now/1000,flicker=1+.045*Math.sin(s*31.7)*Math.sin(s*17.3+1.3)+.025*Math.sin(s*53.1+.7)+(Math.random()-.5)*.03;
+    updateArcs(orb.position.set(x,y,z),Math.min(.05,dt/1000),paused);
+    light.position.set(x,y,z);light.color.copy(tint);light.intensity=260*(1+3*boost)*flicker*(1+flash*.6);
     envLight.position.copy(light.position);envLight.color.copy(tint);envLight.intensity=light.intensity;
-    orb.position.set(x,y,z);orb.scale.setScalar(1+boost*.35);
-    const core=60*(1+2.5*boost);orbMat.color.setRGB(tint.r*core,tint.g*core,tint.b*core);
+    orb.scale.setScalar((1+boost*.3)*(1+(flicker-1)*.5));
+    uHeat.value=boost+flash*.35;uTint.value.copy(tint);
     halo.position.set(x,y,z);halo.scale.setScalar(7.5+boost*4);
-    const hv=.62*(1+1.2*boost);halo.material.color.setRGB(tint.r*hv,tint.g*hv,tint.b*hv);
-    corona.position.set(x,y,z);corona.scale.setScalar(2.3+boost*1.4);
-    const cv=2.4*(1+1.3*boost);corona.material.color.setRGB(tint.r*cv,tint.g*cv,tint.b*cv);
-    streak.position.set(x,y,z);streak.scale.set(7+boost*9,.22,1);
+    const hv=.6*(1+1.2*boost)*flicker*(1+flash*.5);halo.material.color.setRGB(tint.r*hv,tint.g*hv,tint.b*hv);
+    corona.position.set(x,y,z);corona.scale.setScalar((2+boost*1.3)*flicker);
+    const cv=1.9*(1+1.3*boost)*flicker;corona.material.color.setRGB(tint.r*cv,tint.g*cv,tint.b*cv);
+    tendrils.position.set(x,y,z);tendrils.scale.setScalar(3.3+boost*2.4);
+    streak.position.set(x,y,z);streak.scale.set(5+boost*8,.16,1);
     streak.material.color.setRGB(tint.r*(.35+boost*.9),tint.g*(.35+boost*.9),tint.b*(.4+boost*.9));
 
     // Reflections refresh every few frames; shadows are rendered once, for the main view only.

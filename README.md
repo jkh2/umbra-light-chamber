@@ -22,7 +22,9 @@ From the repository root, run `python -m http.server 8000` and open `http://loca
 
 Three.js r181 renders the chamber as one lit 3D scene, using WebGPU on supported devices and WebGL 2 elsewhere. A shaded Canvas 2D renderer covers browsers with neither. Three.js and its MIT license are bundled in `vendor/`, along with its bloom node. No install, build step, external assets, or account is required to play.
 
-The orb is a real light source. It lights the walls, floor and ceiling with inverse-square falloff and casts soft shadows from every sphere. It also shows up in the steel through a live reflection of the chamber that refreshes as the light moves. Spheres in front of the orb block its glow and spheres behind it are washed by it. A filmic (AgX) tone curve and a restrained bloom keep the core white-hot and the glints crisp. The orb burns warm at rest and heats toward white on a fast flick.
+The orb is a real light source. It lights the walls, floor and ceiling with inverse-square falloff and casts soft shadows from every sphere. It also shows up in the steel through a live reflection of the chamber that refreshes as the light moves. Spheres in front of the orb block its glow and spheres behind it are washed by it. A filmic (AgX) tone curve and a restrained bloom keep the core white-hot and the glints crisp.
+
+The orb is a ball of white plasma. Turbulence boils across its surface, thin filaments crackle outward from it, and a faint flicker makes every shadow in the room shimmer. When a steel sphere drifts close, an arc jumps to it and gives it a small kick. A fast flick charges the plasma toward electric blue and makes the arcs more frequent.
 
 Rendering quality adapts to the device. Phones start on a lighter setting, and any device that struggles steps down on its own. Add `?q=high`, `?q=medium` or `?q=low` to the address to pin a setting, or `?gl` to force the WebGL 2 path.
 

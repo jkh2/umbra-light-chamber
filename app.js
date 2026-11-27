@@ -75,7 +75,7 @@ function frame(ms){
   const response=motionTarget>lamp.boost?17:4.5;
   lamp.boost+=(motionTarget-lamp.boost)*(1-Math.exp(-dt*response));
   if(!paused){acc+=dt;while(acc>=1/90){step(1/90,gravity);acc-=1/90}}
-  if(gpu){try{gpu.render(width,height)}catch(error){console.warn('GPU renderer stopped:',error);gpu=null;$('stage').replaceChildren();document.documentElement.dataset.renderer='Canvas'}}
+  if(gpu){try{gpu.render(width,height,paused)}catch(error){console.warn('GPU renderer stopped:',error);gpu=null;$('stage').replaceChildren();document.documentElement.dataset.renderer='Canvas'}}
   if(!gpu){
     ctx.setTransform(pixelRatio,0,0,pixelRatio,0,0);const [x,y]=project(lamp.x,lamp.y,lamp.z);
     backdrop(x,y);glow(x,y);
