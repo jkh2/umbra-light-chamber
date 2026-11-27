@@ -12,6 +12,8 @@ function resize(){
   setBounds(width/height);
 }
 resize();reset();addEventListener('resize',resize);
+// Open with the light in a clear gap of the opening arrangement, scaled to the screen width.
+const homeLamp=()=>{lamp.x=-1.75*Math.min(1,bounds().halfWidth/15.6);lamp.y=.25};homeLamp();
 const project=(x,y,z)=>{const k=height/(fov*(eye-z));return [width/2+x*k,height/2-y*k,k]};
 function wash(x,y,rx,ry,colors){
   ctx.save();ctx.translate(x,y);ctx.scale(rx,ry);const g=ctx.createRadialGradient(0,0,0,0,0,1);
@@ -73,11 +75,14 @@ function frame(ms){
   const response=motionTarget>lamp.boost?17:4.5;
   lamp.boost+=(motionTarget-lamp.boost)*(1-Math.exp(-dt*response));
   if(!paused){acc+=dt;while(acc>=1/90){step(1/90,gravity);acc-=1/90}}
-  ctx.setTransform(pixelRatio,0,0,pixelRatio,0,0);const [x,y]=project(lamp.x,lamp.y,lamp.z);
-  backdrop(x,y);glow(x,y);
-  const pin=$('pin');pin.style.transform='translate3d('+x+'px,'+y+'px,0)';
-  pin.style.setProperty('--boost',lamp.boost.toFixed(3));
-  if(gpu){try{gpu.render(width,height)}catch{gpu=null;$('stage').replaceChildren();fallbackBalls()}}else fallbackBalls();
+  if(gpu){try{gpu.render(width,height)}catch(error){console.warn('GPU renderer stopped:',error);gpu=null;$('stage').replaceChildren();document.documentElement.dataset.renderer='Canvas'}}
+  if(!gpu){
+    ctx.setTransform(pixelRatio,0,0,pixelRatio,0,0);const [x,y]=project(lamp.x,lamp.y,lamp.z);
+    backdrop(x,y);glow(x,y);
+    const pin=$('pin');pin.style.transform='translate3d('+x+'px,'+y+'px,0)';
+    pin.style.setProperty('--boost',lamp.boost.toFixed(3));
+    fallbackBalls();
+  }
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
@@ -100,7 +105,7 @@ for(const name of ['pointerup','pointercancel','lostpointercapture','pointerleav
 function say(s){$('announce').textContent=s}
 $('gravity').onclick=()=>{gravity=!gravity;$('gravity').setAttribute('aria-checked',gravity);say(gravity?'Gravity on':'Gravity off')};
 $('pause').onclick=()=>{paused=!paused;$('state').textContent=paused?'Paused':'Live';document.body.classList.toggle('paused',paused);$('pause').setAttribute('aria-label',paused?'Resume simulation':'Pause simulation');$('pause').title=paused?'Resume (Space)':'Pause (Space)';$('pauseIcon').innerHTML=paused?'<path d="m7 4 12 8-12 8z"/>':'<path d="M8 5v14M16 5v14"/>';say(paused?'Simulation paused':'Simulation running')};
-$('reset').onclick=()=>{reset();lamp.x=0;lamp.y=.25;last=null;acc=0;motionTarget=lamp.boost=0;say('Spheres reset')};
+$('reset').onclick=()=>{reset();homeLamp();last=null;acc=0;motionTarget=lamp.boost=0;say('Spheres reset')};
 if(!document.fullscreenEnabled)$('fullscreen').disabled=true;
 $('fullscreen').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch{say('Fullscreen unavailable')}};
 document.addEventListener('fullscreenchange',()=>{$('fullscreen').setAttribute('aria-label',document.fullscreenElement?'Exit fullscreen':'Enter fullscreen')});

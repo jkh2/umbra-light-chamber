@@ -4,3 +4,5 @@
 #pin:before,#pin:after{content:"";position:absolute;left:0;top:0;transform:translate(-50%,-50%);border-radius:50%}
 #pin:before{width:max(9.6px,1.64vmin);aspect-ratio:1;background:radial-gradient(circle,#fff 36%,#fffbea 70%,#ffdaa8a8 91%,transparent);box-shadow:0 0 12px 3px #ffdea889}
 #pin:after{width:clamp(120px,23vmin,260px);aspect-ratio:1;background:url('./assets/flare_01.png') center/contain no-repeat;opacity:calc(.32 + .65 * var(--boost));transform:translate(-50%,-50%) scale(calc(1 + .45 * var(--boost)));filter:sepia(.25)}
+
+[data-renderer=WebGPU] #pin,[data-renderer="WebGL 2"] #pin{display:none}

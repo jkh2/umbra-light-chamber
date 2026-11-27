@@ -1,6 +1,6 @@
 // One simulation unit represents ten millimeters. Hollow shells have mass proportional to surface area.
 export const depth=8, eye=23, fov=2*Math.tan(Math.PI*22/180), count=420;
-export const balls=[], lamp={x:0,y:.25,z:1.6,boost:0};
+export const balls=[], lamp={x:-1.75,y:.25,z:1.6,boost:0};
 let sorted=[];
 let halfWidth=14, floor=-6.9, ceiling=7.2;
 export function setBounds(aspect){halfWidth=Math.max(3.6,eye*fov*.5*aspect);floor=-eye*fov*.405;ceiling=eye*fov*.46}

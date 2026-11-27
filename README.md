@@ -20,11 +20,15 @@ From the repository root, run `python -m http.server 8000` and open `http://loca
 
 ## Rendering and physics
 
-Three.js r181 renders instanced metal spheres using WebGPU on supported devices. WebGL 2 and a shaded Canvas 2D renderer cover other browsers. Three.js and its MIT license are bundled in `vendor/`. No install, build step, external assets, or account is required to play.
+Three.js r181 renders the chamber as one lit 3D scene, using WebGPU on supported devices and WebGL 2 elsewhere. A shaded Canvas 2D renderer covers browsers with neither. Three.js and its MIT license are bundled in `vendor/`, along with its bloom node. No install, build step, external assets, or account is required to play.
+
+The orb is a real light source. It lights the walls, floor and ceiling with inverse-square falloff and casts soft shadows from every sphere. It also shows up in the steel through a live reflection of the chamber that refreshes as the light moves. Spheres in front of the orb block its glow and spheres behind it are washed by it. A filmic (AgX) tone curve and a restrained bloom keep the core white-hot and the glints crisp. The orb burns warm at rest and heats toward white on a fast flick.
+
+Rendering quality adapts to the device. Phones start on a lighter setting, and any device that struggles steps down on its own. Add `?q=high`, `?q=medium` or `?q=low` to the address to pin a setting, or `?gl` to force the WebGL 2 path.
 
 420 hollow shells span roughly half a millimeter to one inch in diameter. A fixed 90 Hz physics step resolves sphere contacts and chamber boundaries. The shell mass model scales with surface area. Pointer sweeps use projected contacts so you can strike a sphere at any visible depth. Gravity, drag and dissipative collisions govern settling.
 
-The optical flare uses Kenney’s [Particle Pack](https://kenney.nl/assets/particle-pack), released under CC0. The original notice is included alongside the texture.
+The Canvas 2D fallback's optical flare uses Kenney’s [Particle Pack](https://kenney.nl/assets/particle-pack), released under CC0. The original notice is included alongside the texture.
 
 ## GitHub Pages
 
