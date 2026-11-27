@@ -47,4 +47,4 @@ The Canvas 2D fallback's optical flare uses Kenney’s [Particle Pack](https://k
 
 ## GitHub Pages
 
-The site is served from the root of the `gh-pages` branch. To publish an update, fast-forward `gh-pages` to the tested commit on `main`.
+The site is published from the root of the `main` branch, so the newest version on `main` is the live version.
