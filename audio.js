@@ -15,7 +15,7 @@ const COLOUR_TONE=[1,.82,.7,.9,1.1,1.25,1.35,1.15];
 export function createAudio(){
   // clinks: whether sphere collisions make sound (the plasma, arcs, charge and boom are separate).
   let ctx=null,master,comp,dry,wet,verb,noiseBuf,voices=0,on=true,musical=false,clinks=false;
-  let hum=null,lastZaps=0,lastBooms=0,lastBoost=0;
+  let hum=null,lastFx=0,lastBoost=0;
   // Plasma only is the default. A new storage key means everyone starts there once; after that, their choice is kept.
   try{const v=localStorage.getItem('umbra.sound.v2');if(v){const o=JSON.parse(v);on=o.on??true;musical=!!o.musical;clinks=!!o.clinks}}catch{}
   const save=()=>{try{localStorage.setItem('umbra.sound.v2',JSON.stringify({on,musical,clinks}))}catch{}};
@@ -61,8 +61,10 @@ export function createAudio(){
     const wh=ctx.createOscillator();wh.type='sine';wh.frequency.value=220;const whg=ctx.createGain();whg.gain.value=0;wh.connect(whg).connect(g);
     const sw=noise(),swf=ctx.createBiquadFilter();swf.type='bandpass';swf.frequency.value=900;swf.Q.value=.8;
     const swg=ctx.createGain();swg.gain.value=0;sw.connect(swf).connect(swg).connect(dry);
-    for(const s of [o1,o2,cr,wh,sw])s.start();
-    hum={g,pan,lp,o1,o2,crg,wh,whg,swf,swg};
+    // Sizzle: charged spheres hiss faintly, louder the more charge is in the room.
+    const sz=noise(),szf=ctx.createBiquadFilter();szf.type='highpass';szf.frequency.value=5200;const szg=ctx.createGain();szg.gain.value=0;sz.connect(szf).connect(szg);out(szg,0,.4);
+    for(const s of [o1,o2,cr,wh,sw,sz])s.start();
+    hum={g,pan,lp,o1,o2,crg,wh,whg,swf,swg,szg};
   }
 
   function ping(freq,amp,pan,decay,floorThud){
@@ -103,9 +105,58 @@ export function createAudio(){
     shg.gain.setValueAtTime(.06*strength,t);shg.gain.exponentialRampToValueAtTime(.0005,t+.9);sh.connect(shg);out(shg,pan,1);sh.start(t);sh.stop(t+.95);
   }
 
+  // A rising two-note chime as each charge level is reached, higher at each level.
+  function chime(level,pan){
+    const t=ctx.currentTime,base=[0,330,440,587][level]||587;
+    [[1,.16],[1.5,.11],[2,.06]].forEach(([r,a],i)=>{const o=ctx.createOscillator(),g=ctx.createGain();o.type=i?'sine':'triangle';
+      o.frequency.setValueAtTime(base*r*.8,t);o.frequency.exponentialRampToValueAtTime(base*r,t+.08);
+      g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(a,t+.01);g.gain.exponentialRampToValueAtTime(.0005,t+.55+level*.1);
+      o.connect(g);out(g,pan,.8);o.start(t);o.stop(t+.8)});
+  }
+  function whoosh(pan,strength){
+    const t=ctx.currentTime,s=noise(),f=ctx.createBiquadFilter(),g=ctx.createGain();f.type='bandpass';f.Q.value=1.2;
+    f.frequency.setValueAtTime(400,t);f.frequency.exponentialRampToValueAtTime(2600,t+.18);f.frequency.exponentialRampToValueAtTime(500,t+.5);
+    g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.35*strength,t+.06);g.gain.exponentialRampToValueAtTime(.0005,t+.55);
+    s.connect(f).connect(g);out(g,pan,.6);s.start(t);s.stop(t+.6);
+  }
+  // A thunder-crack: a bright snap that falls into a low rumble.
+  function crack(pan,strength){
+    const t=ctx.currentTime,s=noise(),hp=ctx.createBiquadFilter(),g=ctx.createGain();hp.type='lowpass';hp.Q.value=.7;
+    hp.frequency.setValueAtTime(9000,t);hp.frequency.exponentialRampToValueAtTime(220,t+.7);
+    g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.55*strength,t+.004);g.gain.exponentialRampToValueAtTime(.0005,t+.8);
+    s.connect(hp).connect(g);out(g,pan,1);s.start(t);s.stop(t+.85);
+    const o=ctx.createOscillator(),og=ctx.createGain();o.frequency.setValueAtTime(85,t);o.frequency.exponentialRampToValueAtTime(38,t+.4);
+    og.gain.setValueAtTime(.5*strength,t);og.gain.exponentialRampToValueAtTime(.0005,t+.45);o.connect(og);out(og,pan*.5,.4);o.start(t);o.stop(t+.5);
+  }
+  function caught(pan){
+    const t=ctx.currentTime,o=ctx.createOscillator(),g=ctx.createGain();o.frequency.setValueAtTime(150,t);o.frequency.exponentialRampToValueAtTime(70,t+.14);
+    g.gain.setValueAtTime(.35,t);g.gain.exponentialRampToValueAtTime(.0005,t+.18);o.connect(g);out(g,pan,.3);o.start(t);o.stop(t+.2);
+    const c=ctx.createOscillator(),cg=ctx.createGain();c.type='triangle';c.frequency.value=660;cg.gain.setValueAtTime(.08,t+.03);cg.gain.exponentialRampToValueAtTime(.0005,t+.4);
+    c.connect(cg);out(cg,pan,.8);c.start(t+.03);c.stop(t+.45);
+  }
+  function puff(pan){
+    const t=ctx.currentTime,s=noise(),f=ctx.createBiquadFilter(),g=ctx.createGain();f.type='lowpass';f.frequency.value=900;
+    g.gain.setValueAtTime(.12,t);g.gain.exponentialRampToValueAtTime(.0005,t+.22);s.connect(f).connect(g);out(g,pan,.3);s.start(t);s.stop(t+.25);
+  }
+  function play(e,panOf){
+    const pan=panOf(e.x??0);
+    switch(e.type){
+      case 'zap':zap(pan,e.strength??1);break;
+      case 'tier':chime(e.tier,pan);break;
+      case 'release':boom(pan,[0,.5,.85,1.25][e.level]);if(e.level===3)crack(pan,.6);break;
+      case 'overload':boom(pan,1.5);crack(pan,.9);setTimeout(()=>ctx&&crack(-pan,.5),140);break;
+      case 'fizzle':puff(pan);break;
+      case 'throw':whoosh(pan,Math.max(.5,e.strength));break;
+      case 'strike':crack(pan,.35+.65*e.strength);break;
+      case 'catch':caught(pan);break;
+      case 'clap':crack(pan,1);boom(pan,.8);break;
+      case 'plow':if(Math.random()<.5)puff(pan);break;
+    }
+  }
+
   // Called every frame with the impacts the physics recorded since the last frame.
-  function update(dt,{impacts,lamp,halfWidth,eye}){
-    if(!ctx||ctx.state!=='running'){impacts.length=0;return}
+  function update(dt,{impacts,lamp,fx,balls,halfWidth,eye}){
+    if(!ctx||ctx.state!=='running'){impacts.length=0;lastFx=fx.id;return}
     const t=ctx.currentTime,panOf=x=>x/Math.max(1,halfWidth);
     if(on){
       // Loudest hits first, a handful per frame, so a big collision cascade stays musical rather than a roar.
@@ -116,24 +167,28 @@ export function createAudio(){
         const freq=Math.max(150,Math.min(4300,380*Math.pow(.5/h.r,.75)));
         ping(freq,loud*.5*near,panOf(h.x),.22+h.r*1.6,h.floor?Math.min(.5,h.speed*.06)*size:0);
       }
-      if((lamp.zaps||0)!==lastZaps){zap(panOf(lamp.zapX||lamp.x),Math.min(1.3,.7+lamp.boost));lastZaps=lamp.zaps}
-      if((lamp.booms||0)!==lastBooms){boom(panOf(lamp.x),Math.min(1.2,.45+(lamp.boomStrength||.5)));lastBooms=lamp.booms}
-    }else{lastZaps=lamp.zaps||0;lastBooms=lamp.booms||0}
+      for(const e of fx.list)if(e.id>lastFx)play(e,panOf);
+    }
+    lastFx=fx.id;
     impacts.length=0;
     // The hum follows the light: deeper when big, a tense whine when compressed, surging with speed and charge.
     const size=lamp.size||1,charge=lamp.charge||0,boost=lamp.boost||0,tone=COLOUR_TONE[Math.round(lamp.hue||0)%COLOUR_TONE.length];
     const base=55/Math.sqrt(size)*(1+Math.max(0,1-size)*.6),k=.08;
     hum.o1.frequency.setTargetAtTime(base,t,k);hum.o2.frequency.setTargetAtTime(base*2.011,t,k);
     hum.lp.frequency.setTargetAtTime((260+boost*1600+charge*900)*tone*(1+Math.max(0,1-size)),t,k);
-    hum.g.gain.setTargetAtTime(on?(.07+boost*.08+charge*.05)*(.7+.3*Math.sqrt(size)):0,t,.1);
+    const over=lamp.over||0,warble=1+over*.7*Math.sin(t*2*Math.PI*(9+over*8));
+    hum.g.gain.setTargetAtTime(on?(.07+boost*.08+charge*.05)*(.7+.3*Math.sqrt(size))*warble*(1-.6*Math.min(1,lamp.stun||0)):0,t,.03);
     hum.pan.pan.setTargetAtTime(Math.max(-1,Math.min(1,panOf(lamp.x)*.7)),t,.1);
     // Crackle: random pops, denser as the plasma charges or compresses.
-    const pops=dt*(5+charge*40+Math.max(0,1-size)*20+boost*15);
+    const pops=dt*(5+charge*40+Math.max(0,1-size)*20+boost*15+over*90);
     if(Math.random()<pops){const a=.12+Math.random()*.25+charge*.3;hum.crg.gain.cancelScheduledValues(t);hum.crg.gain.setValueAtTime(a,t);hum.crg.gain.exponentialRampToValueAtTime(.0005,t+.02+Math.random()*.04)}
     hum.wh.frequency.setTargetAtTime(180+charge*820,t,.05);hum.whg.gain.setTargetAtTime(on?charge*charge*.12:0,t,.08);
     // Whoosh when the light is flung.
     const rising=Math.max(0,boost-lastBoost)/Math.max(dt,1e-3);lastBoost=boost;
-    hum.swf.frequency.setTargetAtTime(500+boost*2500,t,.05);hum.swg.gain.setTargetAtTime(on?Math.min(.22,boost*.18+rising*.004):0,t,.06);
+    const fly=lamp.free?Math.min(1,Math.hypot(lamp.vx||0,lamp.vy||0)/28):0;
+    hum.swf.frequency.setTargetAtTime(500+boost*2500+fly*1500,t,.05);hum.swg.gain.setTargetAtTime(on?Math.min(.3,boost*.18+rising*.004+fly*.22):0,t,.06);
+    let heat=0;for(const b of balls)heat+=b.heat*b.r;
+    hum.szg.gain.setTargetAtTime(on?Math.min(.06,heat*.004):0,t,.2);
   }
   return {
     // Must be called from a tap, click or key press: browsers block sound until then.

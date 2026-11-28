@@ -10,7 +10,7 @@ The room opens in zero gravity. Switch **Gravity** on and watch the spheres boun
 | --- | --- |
 | Mouse or one-finger drag | Move the light. Faster passes impart more momentum. |
 | **Hands** button or H | Steer the light with your hand through the camera. |
-| Hold C | Gather the spheres around the light. Release to blast them outward. |
+| Hold C | Gather and charge. Release to blast, or release mid-flick to throw the light. |
 | Scroll wheel | Expand or compress the light. |
 | V | Next light colour. |
 | **Sound** button or M | Cycle sound: plasma only (default), all sounds, musical, off. |
@@ -28,8 +28,10 @@ Each gesture is a clear state with an effect you can see right away. Closing pul
 **One hand**
 
 - **Open hand: steer.** The light follows your palm. Fast sweeps flare it and scatter the spheres.
-- **Make and hold a fist: gather and carry.** The light tightens and dims, and nearby spheres pack in around it. Move your fist and they travel with the light, picking up more along the way.
-- **Open your fist: release.** A blast throws them outward. The longer you held, the bigger the blast.
+- **Make and hold a fist: gather and charge.** Nearby spheres pack in around the light and travel with it as you move, picking up more along the way. The charge builds in three levels, each with its own colour and rising chime: gold, then ember, then a crackling violet-white. Spheres held close soak up the charge and glow.
+- **Open your fist: release.** Level 1 is a push. Level 2 sends a shockwave you can see, a ring of light that strikes each sphere as it passes. Level 3 is a nova that lights the room and charges every sphere nearby.
+- **Hold it too long at full charge and it overloads.** The orb shudders, arcs everywhere and goes off on its own, then needs a moment to recover.
+- **Open your fist mid-swing: throw.** The orb flies with a trail, cracks off the walls (each strike sends out a shockwave while it still holds charge), plows through spheres, and curves back to your hand. A ring marks your hand while it's away. It settles back when it reaches you, and a closed fist grabs it from farther away.
 - **Tilt your open hand like turning a dial: change colour.** Hold it tilted and the light glides through white, gold, ember, rose, violet, electric blue, cyan and green. Tilt the other way to go back. Bring your hand upright to keep the colour. The whole chamber takes on the light's colour.
 
 **Two hands**
@@ -37,6 +39,7 @@ Each gesture is a clear state with an effect you can see right away. Closing pul
 - **Hold the light between your palms.** It sits at their midpoint.
 - **Pull apart: expand.** The light grows into a big, soft plasma ball and gently pushes the spheres back.
 - **Squeeze together: compress.** The light shrinks to a small, white-hot point that crackles with more arcs and casts crisp shadows.
+- **Clap: thunder.** Bring your hands together fast for a thunderclap and a shockwave.
 
 The light stays on one plane in the middle of the chamber and keeps clear of the walls, so shadows stay believable. A small preview in the corner shows what the camera sees. On a computer, scroll to expand or compress, press V for the next colour, and hold C to gather (release to blast). Add `?handsim` to the address to drive the light with simulated hands for testing.
 
@@ -47,7 +50,7 @@ Every sound is generated live in the browser. There are no audio files. Sound st
 - **The spheres ring.** They're hollow steel, so every collision rings with a struck shell's bell-like overtones. Small spheres tink high, big ones ring low and long, and harder hits ring louder. Each sound comes from where the collision happened, left or right, and far collisions sound softer than near ones. With gravity on, floor hits add a soft thud.
 - **The plasma hums and crackles.** A big light hums deeper, and a compressed one rises to a tense whine with denser crackle. Flinging the light makes it surge with a whoosh, and the tone shifts with the light's colour.
 - **Arcs zap.** A sharp electric snap each time an arc jumps to a sphere.
-- **Gather and release.** Holding a fist builds a rising whine. Opening it releases a deep boom with a shimmering rush.
+- **Charge, release and throw.** Holding a fist builds a rising whine with a chime at each level, and overcharge makes the hum warble. Releasing booms, louder at each level; a nova and an overload crack like thunder. A throw whooshes, wall strikes crack, and a catch lands with a soft thump. Charged spheres hiss faintly as they cool.
 - **A metallic room echo** puts every sound inside the steel chamber.
 
 The **Sound** button cycles through four modes. *Plasma only*, the default, plays the hum, crackle, arcs, charge and boom but not the sphere clinks. *Sound* adds the clinks. *Musical* snaps every clink to a pentatonic scale, so sweeping through the spheres plays a melody. *Muted* turns it all off. Your choice is remembered.

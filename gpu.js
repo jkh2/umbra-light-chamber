@@ -1,9 +1,9 @@
 // The chamber, the spheres and the orb share one lit 3D scene. The orb is a real emitter:
 // it lights the room, casts every sphere's shadow, appears in the steel, and blooms.
 import * as T from 'three/webgpu';
-import {pass,min,vec3,float,Fn,uniform,time,positionLocal,normalView,positionViewDirection,uv,mx_fractal_noise_float,abs,pow,mix,dot,length,max,clamp} from 'three/tsl';
+import {pass,min,vec3,float,Fn,uniform,time,positionLocal,normalView,positionViewDirection,uv,mx_fractal_noise_float,abs,pow,mix,dot,length,max,clamp,instancedDynamicBufferAttribute} from 'three/tsl';
 import {bloom} from './vendor/addons/BloomNode.js';
-import {eye,balls,lamp,count,bounds,depth} from './physics.js';
+import {eye,balls,lamp,count,bounds,depth,waves,emit,heatUp} from './physics.js';
 import {brushedMap} from './optics.js';
 
 const FRONT=3, PANEL=3;
@@ -13,6 +13,14 @@ const FRONT=3, PANEL=3;
 const PALETTE=[[1,.98,.95],[1,.6,.14],[1,.2,.05],[1,.16,.42],[.58,.18,1],[.18,.4,1],[.12,.85,1],[.22,1,.32]].map(c=>{
   const col=new T.Color(...c),lum=.2126*col.r+.7152*col.g+.0722*col.b,k=Math.max(1,.55/lum);return col.multiplyScalar(Math.min(1.8,k))});
 const REST=new T.Color(), HOT=new T.Color(), tint=new T.Color(), WHITE_HOT=new T.Color(.88,.92,1);
+// Charge levels have their own colours, blended over the light's colour as it charges: gold, ember, then violet-white.
+const LEVEL_COLOURS=[[0,null],[.25,new T.Color(1,.72,.22)],[.6,new T.Color(1,.3,.08)],[1,new T.Color(.78,.55,1)]];
+const chargeCol=new T.Color(),OVER_A=new T.Color(.7,.45,1),OVER_B=new T.Color(1,1,1);
+function chargeColour(c,base,out){
+  for(let i=1;i<LEVEL_COLOURS.length;i++){const [c1,col1]=LEVEL_COLOURS[i],[c0,col0]=LEVEL_COLOURS[i-1];
+    if(c<=c1){const f=(c-c0)/(c1-c0);return out.copy(col0||base).lerp(col1,f)}}
+  return out.copy(LEVEL_COLOURS[3][1]);
+}
 function paletteAt(h,out){const n=PALETTE.length,i=Math.floor(((h%n)+n)%n),f=((h%n)+n)%n-i,s=f*f*(3-2*f);return out.copy(PALETTE[i]).lerp(PALETTE[(i+1)%n],s)}
 const ORB_R=.36, ARC_MAX=4, ARC_PTS=20;
 
@@ -136,7 +144,11 @@ export async function startGPU(container){
 
   // The spheres.
   const finish=new T.CanvasTexture(brushedMap());finish.colorSpace=T.SRGBColorSpace;finish.anisotropy=8;
-  const steel=new T.MeshStandardMaterial({color:0xf2f4f7,map:finish,metalness:1,roughness:.045,envMapIntensity:1.6});
+  // Steel that can hold charge: each sphere's heat colour glows through its own emissive channel.
+  const heatAttr=new T.InstancedBufferAttribute(new Float32Array(count*3),3);heatAttr.setUsage(T.DynamicDrawUsage);
+  const steel=new T.MeshStandardNodeMaterial({color:0xf2f4f7,map:finish,metalness:1,roughness:.045,envMapIntensity:1.6});
+  // Mostly at the rim, so a charged sphere still reads as polished steel glowing from within.
+  steel.emissiveNode=instancedDynamicBufferAttribute(heatAttr,'vec3').mul(pow(float(1).sub(abs(dot(normalView,positionViewDirection))),2.2).mul(1.5).add(.12));
   const mesh=new T.InstancedMesh(new T.SphereGeometry(1,48,32),steel,count);
   mesh.frustumCulled=false;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);mesh.castShadow=true;mesh.receiveShadow=true;
   scene.add(mesh);
@@ -217,14 +229,14 @@ export async function startGPU(container){
     const v=(9+Math.random()*9)*(1+lamp.boost);arc.ribbon.material.color.setRGB(tint.r*v*.85,tint.g*v*.9,tint.b*v);
   }
   function updateArcs(o,dt,paused){
-    const charge=lamp.charge||0,squeeze=Math.max(0,1-(lamp.size||1))*2,reach=.9+lamp.boost*1.6+charge*1.8+squeeze*.8;
-    if(!paused&&Math.random()<dt*(1.1+lamp.boost*9+charge*10+squeeze*7)){
+    const charge=lamp.charge||0,over=lamp.over||0,squeeze=Math.max(0,1-(lamp.size||1))*2,reach=.9+lamp.boost*1.6+charge*1.8+squeeze*.8+over*2;
+    if(!paused&&!(lamp.stun>0)&&Math.random()<dt*(1.1+lamp.boost*9+charge*10+squeeze*7+over*28)){
       const free=arcs.find(a=>a.life<=0);
       if(free){
         let best=null,bd=reach;
         for(const b of balls){if(b.r<.1||arcs.some(a=>a.life>0&&a.ball===b))continue;
           const d=Math.hypot(b.x-o.x,b.y-o.y,b.z-o.z)-b.r-ORB_R*(lamp.size||1);if(d<bd*(.6+Math.random()*.4)){bd=d;best=b}}
-        if(best){free.ball=best;free.life=.07+Math.random()*.16;lamp.zaps=(lamp.zaps||0)+1;lamp.zapX=best.x;flash=Math.min(1.2,flash+.45+lamp.boost*.5);
+        if(best){free.ball=best;free.life=.07+Math.random()*.16;heatUp(best,.55);emit('zap',{x:best.x,strength:Math.min(1.3,.7+lamp.boost)});flash=Math.min(1.2,flash+.45+lamp.boost*.5);
           // A struck sphere gets a small electrostatic kick away from the orb.
           const dx=best.x-o.x,dy=best.y-o.y,dz=best.z-o.z,d=Math.hypot(dx,dy,dz)||1,k=(.35+lamp.boost*.9)/Math.sqrt(best.m+.05)*.4;
           best.vx+=dx/d*k;best.vy+=dy/d*k;best.vz+=dz/d*k}
@@ -247,6 +259,41 @@ export async function startGPU(container){
 
   // Post: HDR scene pass plus bloom, then AgX tone mapping on output.
   const post=new T.PostProcessing(renderer);
+  // Shockwaves: an expanding bubble of light, brightest at its rim, fading as it grows.
+  const bubbles=[];
+  for(let i=0;i<4;i++){
+    const uCol=uniform(new T.Color(1,1,1)),uFade=uniform(0);
+    const mat=new T.MeshBasicNodeMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending});
+    mat.colorNode=Fn(()=>{const rim=pow(float(1).sub(abs(dot(normalView,positionViewDirection))),6);return uCol.mul(rim.mul(1.8)).mul(uFade)})();
+    const b=new T.Mesh(new T.SphereGeometry(1,48,24),mat);b.visible=false;b.castShadow=false;b.renderOrder=2;scene.add(b);bubbles.push({mesh:b,uCol,uFade});
+  }
+  function updateWaves(){
+    bubbles.forEach((bb,i)=>{const w=waves[waves.length-1-i];bb.mesh.visible=!!w;if(!w)return;
+      bb.mesh.position.set(w.x,w.y,w.z);bb.mesh.scale.setScalar(Math.max(.01,w.r));
+      bb.uFade.value=Math.pow(Math.max(0,1-w.r/w.maxR),1.2)*Math.min(1.6,w.strength)*1.1;bb.uCol.value.setRGB(...w.tint)});
+  }
+  // A trail of fading afterimages when the orb moves fast or flies, and a ring that marks your hand while it's away.
+  const TRAIL=14,trail=[],trailPts=[];
+  for(let i=0;i<TRAIL;i++){const sp=new T.Sprite(new T.SpriteMaterial({map:glowSprite(30),blending:T.AdditiveBlending,depthWrite:false,transparent:true}));
+    sp.visible=false;sp.castShadow=false;scene.add(sp);trail.push(sp)}
+  let trailPrev=null,trailSpeed=0;
+  function updateTrail(x,y,z,dt){
+    if(trailPrev&&dt>0){const v=Math.hypot(x-trailPrev[0],y-trailPrev[1])/dt;trailSpeed+=(v-trailSpeed)*Math.min(1,dt*10)}
+    trailPrev=[x,y,z];trailPts.unshift([x,y,z]);if(trailPts.length>TRAIL*2)trailPts.pop();
+    const on=Math.max(0,Math.min(1,(trailSpeed-5)/10))*(lamp.free?1:.7);
+    trail.forEach((sp,i)=>{const p=trailPts[i*2+1];sp.visible=!!p&&on>0;if(!sp.visible)return;
+      const f=1-i/TRAIL;sp.position.set(...p);sp.scale.setScalar((.5+1.6*f)*(lamp.size||1));
+      const v=on*f*f*1.3;sp.material.color.setRGB(tint.r*v,tint.g*v,tint.b*v)});
+    reticle.visible=!!lamp.free;
+    if(lamp.free){reticle.position.set(lamp.aimX,lamp.aimY,z);const pulse=1+.12*Math.sin(performance.now()/120);reticle.scale.setScalar(1.6*pulse);
+      reticle.material.color.setRGB(tint.r*.9,tint.g*.9,tint.b*.9)}
+  }
+  const reticle=new T.Sprite(new T.SpriteMaterial({map:(()=>{const c=document.createElement('canvas');c.width=c.height=128;const g=c.getContext('2d');
+    g.strokeStyle='#fff';g.lineWidth=5;g.globalAlpha=.9;g.beginPath();g.arc(64,64,52,0,Math.PI*2);g.stroke();
+    g.globalAlpha=.5;g.lineWidth=2;g.beginPath();g.arc(64,64,40,0,Math.PI*2);g.stroke();
+    const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;return t})(),blending:T.AdditiveBlending,depthWrite:false,depthTest:false,transparent:true}));
+  reticle.visible=false;reticle.castShadow=false;reticle.renderOrder=3;scene.add(reticle);
+
   // A faint, tight bloom catches the glints. The orb's own glow is its depth-tested corona and halo,
   // so spheres in front of the orb really do block it.
   const scenePass=pass(scene,cam),color=scenePass.getTextureNode('output');
@@ -274,26 +321,35 @@ export async function startGPU(container){
     fitRoom();
     for(let i=0;i<balls.length;i++){const b=balls[i];size.setScalar(b.r);pos.set(b.x,b.y,b.z);rot.set(b.qx,b.qy,b.qz,b.qw);m.compose(pos,rot,size);mesh.setMatrixAt(i,m)}
     mesh.instanceMatrix.needsUpdate=true;
+    const ha=heatAttr.array;
+    for(let i=0;i<balls.length;i++){const b=balls[i],g=Math.pow(Math.min(1,b.heat),1.5)*1.5;ha[i*3]=b.hr*g;ha[i*3+1]=b.hg*g;ha[i*3+2]=b.hb*g}
+    heatAttr.needsUpdate=true;
 
-    const boost=lamp.boost,x=lamp.x,y=lamp.y,z=lamp.z+.18,charge=lamp.charge||0,sz=lamp.size||1;
+    const boost=lamp.boost,charge=lamp.charge||0,over=lamp.over||0,stun=Math.min(1,lamp.stun||0),sz=lamp.size||1;
+    // Overcharge makes the orb shudder.
+    const shake=over*over*.09,x=lamp.x+(Math.random()-.5)*shake,y=lamp.y+(Math.random()-.5)*shake,z=lamp.z+.18;
     if(lamp.flare){flash=Math.min(2.5,flash+lamp.flare*2.2);lamp.flare=0}
     paletteAt(lamp.hue||0,REST);HOT.copy(REST).lerp(WHITE_HOT,.7);
     tint.copy(REST).lerp(HOT,Math.min(1,boost*1.3));
+    if(charge>0){chargeColour(charge,REST,chargeCol);tint.lerp(chargeCol,Math.min(1,charge*1.8)*.85)}
+    if(over>0&&Math.random()<over*.5)tint.copy(Math.random()<.5?OVER_A:OVER_B);
+    lamp.tint[0]=tint.r;lamp.tint[1]=tint.g;lamp.tint[2]=tint.b;
     // Plasma is never perfectly steady: a faint, fast flicker makes every shadow shimmer.
-    const s=now/1000,flicker=1+.045*Math.sin(s*31.7)*Math.sin(s*17.3+1.3)+.025*Math.sin(s*53.1+.7)+(Math.random()-.5)*.03;
+    const s=now/1000,flicker=(1+.045*Math.sin(s*31.7)*Math.sin(s*17.3+1.3)+.025*Math.sin(s*53.1+.7)+(Math.random()-.5)*(.03+over*.5))*(1-.7*stun);
     updateArcs(orb.position.set(x,y,z),Math.min(.05,dt/1000),paused);
     light.position.set(x,y,z);light.color.copy(tint);light.intensity=260*(1+3*boost)*flicker*(1+flash*.6)*(1-.5*charge)*Math.pow(sz,.2);
     // A compressed light casts crisp shadows; an expanded one, softer (capped so shadows never smear).
     light.shadow.radius=1.4+2.4*Math.min(1,Math.max(0,(sz-.5)/1.5));
     envLight.position.copy(light.position);envLight.color.copy(tint);envLight.intensity=light.intensity;
-    orb.scale.setScalar(sz*(1+boost*.3)*(1+(flicker-1)*.5)*(1-.3*charge));
+    orb.scale.setScalar(sz*(1+boost*.3)*(1+(flicker-1)*.5)*(1-.3*charge+.25*over)*(1-.45*stun));
     const squeeze=Math.max(0,1-sz)*2;
-    uHeat.value=boost+flash*.35+charge*.9+squeeze*.7;uTint.value.copy(tint);
+    uHeat.value=boost+flash*.35+charge*.9+squeeze*.7+over*1.5;uTint.value.copy(tint);
     halo.position.set(x,y,z);halo.scale.setScalar((7.5+boost*4)*Math.sqrt(sz));
     const hv=.6*(1+1.2*boost)*flicker*(1+flash*.5)/Math.sqrt(sz);halo.material.color.setRGB(tint.r*hv,tint.g*hv,tint.b*hv);
     corona.position.set(x,y,z);corona.scale.setScalar((2+boost*1.3)*flicker*sz);
     const cv=1.9*(1+1.3*boost)*flicker;corona.material.color.setRGB(tint.r*cv,tint.g*cv,tint.b*cv);
-    tendrils.position.set(x,y,z);tendrils.scale.setScalar((3.3+boost*2.4)*(1-.3*charge)*sz);
+    tendrils.position.set(x,y,z);tendrils.scale.setScalar((3.3+boost*2.4)*(1-.3*charge+.9*over)*sz*(1-.5*stun));
+    updateWaves();updateTrail(x,y,z,dt/1000);
     streak.position.set(x,y,z);streak.scale.set((5+boost*8)*Math.sqrt(sz),.16*Math.sqrt(sz),1);
     streak.material.color.setRGB(tint.r*(.35+boost*.9),tint.g*(.35+boost*.9),tint.b*(.4+boost*.9));
 

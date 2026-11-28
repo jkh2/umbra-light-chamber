@@ -3,7 +3,22 @@ export const depth=8, eye=23, fov=2*Math.tan(Math.PI*22/180), count=420;
 // Collisions since the last frame, for the sound: position, the sphere's radius, impact speed, floor or not.
 export const impacts=[];
 const hit=(b,speed,floor=false)=>{if(impacts.length<240)impacts.push({x:b.x,y:b.y,z:b.z,r:b.r,speed,floor})};
-export const balls=[], lamp={x:-1.75,y:.25,z:1.6,boost:0,charge:0,flare:0,size:1,hue:0};
+export const balls=[], lamp={x:-1.75,y:.25,z:1.6,boost:0,charge:0,flare:0,size:1,hue:0,tint:[1,.98,.95]};
+// Moments the visuals and sound react to (tier reached, throw, wall strike, catch, shockwave, clap...).
+// Each consumer remembers the last id it handled.
+export const fx={list:[],id:0};
+export function emit(type,data={}){fx.list.push({id:++fx.id,type,...data});if(fx.list.length>48)fx.list.splice(0,fx.list.length-48)}
+// Charge a sphere with the light's current colour; it glows and cools back to steel over a few seconds.
+export function heatUp(b,amount,c=lamp.tint){
+  const h=Math.min(1.2,b.heat+amount),w=amount/Math.max(h,1e-3);
+  b.hr+=(c[0]-b.hr)*w;b.hg+=(c[1]-b.hg)*w;b.hb+=(c[2]-b.hb)*w;b.heat=h;
+}
+// Shockwaves: an expanding shell that strikes each sphere at the moment it passes.
+export const waves=[];
+export function shockwave(x,y,z,strength,maxR=14,speed=17){
+  waves.push({x,y,z,r:0,maxR,speed,strength,hit:new Uint8Array(balls.length),tint:[...lamp.tint]});
+  emit('wave',{x,y,z,strength});
+}
 let sorted=[];
 let halfWidth=14, floor=-6.9, ceiling=7.2;
 export function setBounds(aspect){halfWidth=Math.max(3.6,eye*fov*.5*aspect);floor=-eye*fov*.405;ceiling=eye*fov*.46}
@@ -13,7 +28,7 @@ export function reset(seed=903){
   for(let i=0;i<count;i++){
     const r=i<10?.77+rand()*.5:i<85?.23+rand()*.44:.025+Math.pow(rand(),2.9)*.21;
     const z=(rand()*2-1)*(depth-r), y=(rand()-.45)*(ceiling-floor)*.75;
-    balls.push({finish:i%12,x:(rand()*2-1)*(halfWidth-r)*.94,y,z,r,m:r*r,vx:(rand()-.5)*.24,vy:(rand()-.5)*.18,vz:(rand()-.5)*.25});
+    balls.push({finish:i%12,x:(rand()*2-1)*(halfWidth-r)*.94,y,z,r,m:r*r,vx:(rand()-.5)*.24,vy:(rand()-.5)*.18,vz:(rand()-.5)*.25,heat:0,hr:1,hg:1,hb:1});
   }
   // Seed spin after placement so reset preserves the original chamber arrangement.
   for(const b of balls){
@@ -21,10 +36,27 @@ export function reset(seed=903){
     Object.assign(b,{qx:0,qy:Math.sin(phase),qz:0,qw:Math.cos(phase),
       wx:(rand()-.5)*1.5,wy:(rand()-.5)*1.9,wz:(rand()-.5)*1.4});
   }
-  sorted=balls.slice();
+  sorted=balls.slice();waves.length=0;
 }
 export function step(dt,gravity){
+  for(let w=waves.length-1;w>=0;w--){
+    const wave=waves[w],prev=wave.r;wave.r+=wave.speed*dt;
+    for(let i=0;i<balls.length;i++){
+      const b=balls[i];if(wave.hit[i])continue;
+      const dx=b.x-wave.x,dy=b.y-wave.y,dz=b.z-wave.z,d=Math.hypot(dx,dy,dz)||1e-3;
+      if(d-b.r>wave.r||d+b.r<prev)continue;
+      wave.hit[i]=1;if(d>wave.maxR)continue;
+      const fall=Math.pow(1-d/wave.maxR,1.2),k=wave.strength*fall*15/(.7+b.r*2.5);
+      b.vx+=dx/d*k;b.vy+=dy/d*k;b.vz+=dz/d*k;
+      b.wx+=(Math.random()-.5)*k*.6/b.r**.5;b.wy+=(Math.random()-.5)*k*.6/b.r**.5;b.wz+=(Math.random()-.5)*k*.6/b.r**.5;
+      const spin=Math.hypot(b.wx,b.wy,b.wz);if(spin>12){b.wx*=12/spin;b.wy*=12/spin;b.wz*=12/spin}
+      clampSpeed(b);heatUp(b,wave.strength*fall*.9,wave.tint);
+    }
+    if(wave.r>wave.maxR)waves.splice(w,1);
+  }
+  const cool=Math.exp(-dt/2.4);
   for(const b of balls){
+    b.heat*=cool;
     // Advance orientation from angular velocity in world coordinates.
     const {qx,qy,qz,qw,wx,wy,wz}=b, h=dt*.5;
     b.qx+=h*(wx*qw+wy*qz-wz*qy);
@@ -100,6 +132,8 @@ export function attract(x,y,z,strength,dt,lvx=0,lvy=0){
     const damp=Math.exp(-dt*1.6*strength*fall);
     b.vx=lvx+(b.vx-lvx)*damp;b.vy=lvy+(b.vy-lvy)*damp;b.vz*=damp;
     clampSpeed(b);
+    // Spheres held close soak up the charge.
+    if(d<rest+1)heatUp(b,dt*.55*strength*(1-(d-rest)/1.4));
   }
 }
 // Release: a radial blast whose strength grows with how long the light was charged.
@@ -108,7 +142,7 @@ export function burst(x,y,z,strength){
   for(const b of balls){
     const dx=b.x-x,dy=b.y-y,dz=b.z-z,d=Math.hypot(dx,dy,dz)||1e-3;if(d>R)continue;
     const k=strength*Math.pow(1-d/R,1.4)*16/(.7+b.r*2.5);
-    b.vx+=dx/d*k;b.vy+=dy/d*k;b.vz+=dz/d*k;
+    b.vx+=dx/d*k;b.vy+=dy/d*k;b.vz+=dz/d*k;heatUp(b,strength*Math.pow(1-d/R,1.4)*.8);
     b.wx+=(Math.random()-.5)*k*.8/b.r**.5;b.wy+=(Math.random()-.5)*k*.8/b.r**.5;b.wz+=(Math.random()-.5)*k*.8/b.r**.5;
     const spin=Math.hypot(b.wx,b.wy,b.wz);if(spin>12){b.wx*=12/spin;b.wy*=12/spin;b.wz*=12/spin}
     clampSpeed(b);
@@ -121,4 +155,15 @@ export function repel(x,y,z,radius,strength,dt){
     const k=strength*(1-d/(radius+b.r))*dt*9/(.6+b.r*2);
     b.vx+=dx/d*k;b.vy+=dy/d*k;b.vz+=dz/d*k;clampSpeed(b,8);
   }
+}
+// The orb in flight: a solid ball of plasma that plows through spheres, knocking and charging them.
+export function plow(x,y,z,vx,vy,R){
+  let struck=0;
+  for(const b of balls){
+    const dx=b.x-x,dy=b.y-y,dz=b.z-z,d=Math.hypot(dx,dy,dz),rs=b.r+R;if(d>=rs||d<1e-6)continue;
+    const nx=dx/d,ny=dy/d,nz=dz/d,pen=rs-d;b.x+=nx*pen;b.y+=ny*pen;b.z+=nz*pen;
+    const push=vx*nx+vy*ny-(b.vx*nx+b.vy*ny+b.vz*nz);
+    if(push>0){const k=push*1.6/(.7+b.r*1.5);b.vx+=nx*k;b.vy+=ny*k;b.vz+=nz*k;clampSpeed(b);heatUp(b,.35);struck=Math.max(struck,push)}
+  }
+  return struck;
 }

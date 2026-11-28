@@ -1,4 +1,4 @@
-import {balls,lamp,eye,fov,depth,setBounds,bounds,reset,step,sweep,attract,burst,repel,impacts} from './physics.js';
+import {balls,lamp,eye,fov,depth,setBounds,bounds,reset,step,sweep,attract,burst,repel,impacts,emit,shockwave,plow,heatUp,fx} from './physics.js';
 import {createHands} from './hands.js';
 import {createAudio} from './audio.js';
 const audio=createAudio();
@@ -79,9 +79,9 @@ function frame(ms){
   if(ms-lastMovement>70)motionTarget=0;
   const response=motionTarget>lamp.boost?17:4.5;
   lamp.boost+=(motionTarget-lamp.boost)*(1-Math.exp(-dt*response));
-  steerByHand(dt);chargeAndRelease(dt);glideHue(dt);
+  steerByHand(dt);chargeAndRelease(dt);flyOrb(dt);glideHue(dt);
   if(!paused){acc+=dt;while(acc>=1/90){step(1/90,gravity);acc-=1/90}}
-  audio.update(dt,{impacts,lamp,halfWidth:bounds().halfWidth,eye});
+  audio.update(dt,{impacts,lamp,fx,balls,halfWidth:bounds().halfWidth,eye});
   if(gpu){try{gpu.render(width,height,paused)}catch(error){console.warn('GPU renderer stopped:',error);gpu=null;$('stage').replaceChildren();document.documentElement.dataset.renderer='Canvas'}}
   if(!gpu){
     ctx.setTransform(pixelRatio,0,0,pixelRatio,0,0);const [x,y]=project(lamp.x,lamp.y,lamp.z);
@@ -99,6 +99,8 @@ function move(x,y,t,hit=true,tremor=0){
   // Keep the light a little way off the walls, floor and ceiling, where shadows would smear at grazing angles.
   const k=height/(fov*(eye-lamp.z)),{halfWidth,floor,ceiling}=bounds();
   const nx=Math.max(-halfWidth+1.2,Math.min(halfWidth-1.2,(x-width*.5)/k)),ny=Math.max(floor+1,Math.min(ceiling-1,(height*.5-y)/k));
+  // While the orb is in flight, the hand or pointer only aims: it's where the orb returns and is caught.
+  if(lamp.free){lamp.aimX=nx;lamp.aimY=ny;last=t;return}
   if(hit&&last!==null){
     const seconds=Math.max(1/500,(t-last)/1000);
     // Small, steady motions (like a hand's natural tremor) don't flare the light.
@@ -115,7 +117,7 @@ for(const name of ['pointerup','pointercancel','lostpointercapture','pointerleav
 function say(s){$('announce').textContent=s}
 $('gravity').onclick=()=>{gravity=!gravity;$('gravity').setAttribute('aria-checked',gravity);say(gravity?'Gravity on':'Gravity off')};
 $('pause').onclick=()=>{paused=!paused;$('state').textContent=paused?'Paused':'Live';document.body.classList.toggle('paused',paused);$('pause').setAttribute('aria-label',paused?'Resume simulation':'Pause simulation');$('pause').title=paused?'Resume (Space)':'Pause (Space)';$('pauseIcon').innerHTML=paused?'<path d="m7 4 12 8-12 8z"/>':'<path d="M8 5v14M16 5v14"/>';say(paused?'Simulation paused':'Simulation running')};
-$('reset').onclick=()=>{reset();homeLamp();lamp.size=1;lamp.z=HOME_Z;lamp.hue=0;hueTarget=null;last=null;acc=0;motionTarget=lamp.boost=0;say('Spheres reset')};
+$('reset').onclick=()=>{reset();homeLamp();Object.assign(lamp,{size:1,z:HOME_Z,hue:0,free:false,charge:0,over:0,tier:0,stun:0});hueTarget=null;last=null;acc=0;motionTarget=lamp.boost=0;say('Spheres reset')};
 if(!document.fullscreenEnabled)$('fullscreen').disabled=true;
 $('fullscreen').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch{say('Fullscreen unavailable')}};
 document.addEventListener('fullscreenchange',()=>{$('fullscreen').setAttribute('aria-label',document.fullscreenElement?'Exit fullscreen':'Enter fullscreen')});
@@ -124,7 +126,7 @@ const defaultHint=$('hint').textContent;
 
 // ---- Hands ----
 const hands=createHands({video:$('handvideo'),overlay:$('handlines'),lostMs:new URLSearchParams(location.search).has('handsim')?3000:300,onStatus:(msg,isError)=>{
-  if(msg==='ready'){$('hint').textContent='Open hand steers the light. Make a fist to gather the spheres, then open it to release. Tilt your hand like a dial to change colour. With two hands, pull apart to expand the light and squeeze to compress it.';say('Hand control on');return}
+  if(msg==='ready'){$('hint').textContent='Open hand steers. Hold a fist to charge (gold, ember, violet), then open to release, or open mid-swing to throw it. Tilt like a dial for colour. Two hands: pull apart, squeeze, or clap for thunder.';say('Hand control on');return}
   $('hint').textContent=msg;if(isError){say(msg);setHandsUI(false)}
 }});
 function setHandsUI(on){document.documentElement.dataset.hands=on?'on':'off';$('hands').setAttribute('aria-checked',on);if(!on)$('hint').textContent=defaultHint}
@@ -138,6 +140,7 @@ function nextColour(){const base=hueTarget??lamp.hue;hueTarget=(Math.floor(base+
 function glideHue(dt){if(hueTarget===null)return;let d=((hueTarget-lamp.hue)%PALETTE_N+PALETTE_N*1.5)%PALETTE_N-PALETTE_N/2;
   if(Math.abs(d)<.01){lamp.hue=hueTarget;hueTarget=null;return}lamp.hue=(lamp.hue+d*(1-Math.exp(-dt*5))+PALETTE_N)%PALETTE_N}
 const SIZE_MIN=.5,SIZE_MAX=2,clampSize=v=>Math.max(SIZE_MIN,Math.min(SIZE_MAX,v));
+let spanHist=[],lastClap=0;
 let handCount=0,easeUntil=0,spanStart=0,sizeStart=1,lastSize=1,glideX=null,glideY=null,lampVX=0,lampVY=0,prevLX=0,prevLY=0;
 function steerByHand(dt){
   const s=hands.state,now=performance.now(),count=s.active?s.count:0;
@@ -158,6 +161,14 @@ function steerByHand(dt){
     if(!paused&&growth>.05)repel(lamp.x,lamp.y,lamp.z+.18,1.2+lamp.size*1.8,growth*.9,dt);
   }
   lastSize=lamp.size;
+  // Thunderclap: bring two hands together fast (the gap halves in a quarter second).
+  if(count===2){spanHist.push([now,s.span]);while(spanHist.length&&now-spanHist[0][0]>260)spanHist.shift();
+    const [t0,s0]=spanHist[0];
+    if(now-t0>120&&s0>2.1&&s.span<s0*.5&&now-lastClap>1200&&!paused&&!lamp.free){
+      lastClap=now;spanHist.length=0;const z=lamp.z+.18;
+      burst(lamp.x,lamp.y,z,.45);shockwave(lamp.x,lamp.y,z,1,15,22);lamp.flare=1.4;lamp.boost=1;
+      emit('clap',{x:lamp.x});buzz(80);say('Thunderclap');
+    }}else spanHist.length=0;
   // Dial: an open hand held tilted past ~35 degrees turns the light through its colours.
   if(count===1&&!s.fist&&Math.abs(s.twist)>.6){lamp.hue=(lamp.hue+Math.sign(s.twist)*(Math.abs(s.twist)-.6)*2.4*dt+PALETTE_N*8)%PALETTE_N;hueTarget=null}
   // The camera reports the hand ~30 times a second; the light glides toward it every screen frame so it
@@ -169,18 +180,77 @@ function steerByHand(dt){
   // While gathering, the light carries spheres instead of knocking them away.
   move(glideX,glideY,now,now>=easeUntil&&!(lamp.charge>0),2.5);
 }
-// One fist (or holding C) gathers: the light tightens and pulls the spheres in. Opening releases a blast.
+// ---- Charge, release, throw and catch ----
+// Holding a fist (or C) charges the orb in stages: level 1 at a quarter, level 2 past halfway, level 3 when full.
+// Held at full for too long it overloads and goes off on its own. Opening the hand releases by level:
+// a push, a shockwave, or a nova. Opening it mid-swing throws the orb instead.
+const LEVELS=[.25,.6,1],levelOf=c=>c>=1?3:c>=.6?2:c>=.25?1:0;
+let overTime=0,flickX=0,flickY=0;
+const buzz=ms=>{try{if(hands.state.active)navigator.vibrate?.(ms)}catch{}};
 function chargeAndRelease(dt){
-  // The light's own velocity, smoothed, so carried spheres move with it.
+  // The light's own velocity, smoothed: carried spheres move with it, and it sets the speed of a throw.
   if(dt>0){lampVX+=((lamp.x-prevLX)/dt-lampVX)*Math.min(1,dt*12);lampVY+=((lamp.y-prevLY)/dt-lampVY)*Math.min(1,dt*12)}
   prevLX=lamp.x;prevLY=lamp.y;
+  // The flick: the recent peak velocity, fading over ~150 ms, so a throw reads the swing, not one frame of it.
+  {const f=Math.exp(-dt*7);flickX*=f;flickY*=f;if(Math.hypot(lampVX,lampVY)>Math.hypot(flickX,flickY)){flickX=lampVX;flickY=lampVY}}
+  if(lamp.stun>0)lamp.stun=Math.max(0,lamp.stun-dt);
+  if(lamp.free)return;
   const charging=keyCharge||(hands.state.active&&hands.state.count===1&&hands.state.fist);
   const z=lamp.z+.18;
-  if(charging){
-    if(!paused){lamp.charge=Math.min(1,lamp.charge+dt*.6);attract(lamp.x,lamp.y,z,.5+lamp.charge,dt,lampVX,lampVY)}
-  }else if(lamp.charge>0){
-    if(lamp.charge>.12&&!paused){burst(lamp.x,lamp.y,z,lamp.charge);lamp.flare=lamp.charge;lamp.booms=(lamp.booms||0)+1;lamp.boomStrength=lamp.charge;lamp.boost=Math.max(lamp.boost,.5+.4*lamp.charge);say('Released')}
-    lamp.charge=0;
+  if(charging&&!(lamp.stun>0)){
+    if(paused)return;
+    const before=levelOf(lamp.charge);
+    lamp.charge=Math.min(1,lamp.charge+dt*.5);lamp.tier=levelOf(lamp.charge);
+    if(lamp.tier>before){emit('tier',{tier:lamp.tier,x:lamp.x});buzz(12*lamp.tier)}
+    if(lamp.charge>=1){overTime+=dt;lamp.over=Math.min(1,overTime/3)}
+    attract(lamp.x,lamp.y,z,.5+lamp.charge,dt,lampVX,lampVY);
+    if(overTime>3.3)release(true);
+  }else if(lamp.charge>0)release(false);
+}
+function release(overload){
+  const c=lamp.charge,level=levelOf(c),z=lamp.z+.18,speed=Math.hypot(flickX,flickY);
+  lamp.charge=0;lamp.tier=0;lamp.over=0;overTime=0;
+  if(paused)return;
+  if(!overload&&level>=1&&speed>9){throwOrb(c,speed);return}
+  if(overload){
+    burst(lamp.x,lamp.y,z,.7);shockwave(lamp.x,lamp.y,z,1.5,20,21);
+    for(const b of balls){const d=Math.hypot(b.x-lamp.x,b.y-lamp.y,b.z-z);if(d<7)heatUp(b,1.1*(1-d/7))}
+    lamp.flare=2;lamp.stun=1.4;lamp.boost=1;emit('overload',{x:lamp.x});buzz(220);say('Overload!');return;
+  }
+  if(level===0){emit('fizzle',{x:lamp.x});return}
+  if(level===1){burst(lamp.x,lamp.y,z,.6);lamp.flare=.5}
+  else if(level===2){burst(lamp.x,lamp.y,z,.35);shockwave(lamp.x,lamp.y,z,.85,12,16);lamp.flare=1}
+  else{burst(lamp.x,lamp.y,z,.5);shockwave(lamp.x,lamp.y,z,1.25,18,20);lamp.flare=1.6;
+    for(const b of balls){const d=Math.hypot(b.x-lamp.x,b.y-lamp.y,b.z-z);if(d<6)heatUp(b,.9*(1-d/6))}}
+  lamp.boost=Math.max(lamp.boost,.4+.2*level);
+  emit('release',{level,x:lamp.x,speed:+speed.toFixed(1)});buzz(40*level);say(['','Released','Shockwave','Nova'][level]);
+}
+function throwOrb(c,speed){
+  const k=Math.min(1.35,34/speed*1.35);
+  Object.assign(lamp,{free:true,flyT:0,flyCharge:c,vx:flickX*k,vy:flickY*k,aimX:lamp.x,aimY:lamp.y});
+  emit('throw',{x:lamp.x,strength:Math.min(1,speed/25)});buzz(30);say('Thrown');
+}
+function flyOrb(dt){
+  if(!lamp.free||paused||dt<=0)return;
+  lamp.flyT+=dt;
+  const {halfWidth,floor,ceiling}=bounds(),z=lamp.z+.18,R=.42*lamp.size;
+  // After a moment in the air, it's drawn back toward your hand (or the pointer).
+  if(lamp.flyT>.9){const pull=Math.min(1,(lamp.flyT-.9)*.9);
+    lamp.vx+=((lamp.aimX-lamp.x)*9-lamp.vx*2.4)*pull*dt;lamp.vy+=((lamp.aimY-lamp.y)*9-lamp.vy*2.4)*pull*dt}
+  const drag=Math.exp(-dt*.3);lamp.vx*=drag;lamp.vy*=drag;
+  lamp.x+=lamp.vx*dt;lamp.y+=lamp.vy*dt;
+  const strike=(sp)=>{if(sp<2)return;emit('strike',{x:lamp.x,y:lamp.y,strength:Math.min(1,sp/24)});buzz(Math.min(60,sp*3));
+    if(lamp.flyCharge>.1){shockwave(lamp.x,lamp.y,z,lamp.flyCharge*.75,9,16);lamp.flare=Math.max(lamp.flare||0,lamp.flyCharge);lamp.flyCharge*=.55}};
+  const L=-halfWidth+1,Rt=halfWidth-1,B=floor+.9,T=ceiling-.9;
+  if(lamp.x<L){lamp.x=L;strike(-lamp.vx);lamp.vx=Math.abs(lamp.vx)*.82}else if(lamp.x>Rt){lamp.x=Rt;strike(lamp.vx);lamp.vx=-Math.abs(lamp.vx)*.82}
+  if(lamp.y<B){lamp.y=B;strike(-lamp.vy);lamp.vy=Math.abs(lamp.vy)*.82}else if(lamp.y>T){lamp.y=T;strike(lamp.vy);lamp.vy=-Math.abs(lamp.vy)*.82}
+  const hit=plow(lamp.x,lamp.y,z,lamp.vx,lamp.vy,R);if(hit>3)emit('plow',{x:lamp.x,strength:Math.min(1,hit/18)});
+  const sp=Math.hypot(lamp.vx,lamp.vy);motionTarget=Math.max(motionTarget,Math.min(.85,sp/26));lastMovement=performance.now();
+  // Catch: it settles into your hand when it comes back; a closed fist grabs it from farther away.
+  const grab=keyCharge||(hands.state.present&&hands.state.fist),d=Math.hypot(lamp.aimX-lamp.x,lamp.aimY-lamp.y);
+  if(lamp.flyT>.45&&d<(grab?2.4:1.1)){
+    lamp.free=false;last=null;glideX=null;easeUntil=performance.now()+300;
+    emit('catch',{x:lamp.x});buzz(25);say('Caught');
   }
 }
 // Scroll to expand or compress the light.
