@@ -182,7 +182,7 @@ function steerByHand(dt){
 }
 // ---- Charge, release, throw and catch ----
 // Holding a fist (or C) charges the orb in stages: level 1 at a quarter, level 2 past halfway, level 3 when full.
-// Held at full for too long it overloads and goes off on its own. Opening the hand releases by level:
+// It holds at full for as long as you like, shimmering gently. Opening the hand releases by level:
 // a push, a shockwave, or a nova. Opening it mid-swing throws the orb instead.
 const LEVELS=[.25,.6,1],levelOf=c=>c>=1?3:c>=.6?2:c>=.25?1:0;
 let overTime=0,flickX=0,flickY=0;
@@ -202,21 +202,16 @@ function chargeAndRelease(dt){
     const before=levelOf(lamp.charge);
     lamp.charge=Math.min(1,lamp.charge+dt*.5);lamp.tier=levelOf(lamp.charge);
     if(lamp.tier>before){emit('tier',{tier:lamp.tier,x:lamp.x});buzz(12*lamp.tier)}
-    if(lamp.charge>=1){overTime+=dt;lamp.over=Math.min(1,overTime/3)}
+    // Full charge: a steady, gentle shimmer that never goes off by itself.
+    if(lamp.charge>=1){overTime+=dt;lamp.over=Math.min(.3,overTime/4)}
     attract(lamp.x,lamp.y,z,.5+lamp.charge,dt,lampVX,lampVY);
-    if(overTime>3.3)release(true);
-  }else if(lamp.charge>0)release(false);
+  }else if(lamp.charge>0)release();
 }
-function release(overload){
+function release(){
   const c=lamp.charge,level=levelOf(c),z=lamp.z+.18,speed=Math.hypot(flickX,flickY);
   lamp.charge=0;lamp.tier=0;lamp.over=0;overTime=0;
   if(paused)return;
-  if(!overload&&level>=1&&speed>9){throwOrb(c,speed);return}
-  if(overload){
-    burst(lamp.x,lamp.y,z,.7);shockwave(lamp.x,lamp.y,z,1.5,20,21);
-    for(const b of balls){const d=Math.hypot(b.x-lamp.x,b.y-lamp.y,b.z-z);if(d<7)heatUp(b,1.1*(1-d/7))}
-    lamp.flare=2;lamp.stun=1.4;lamp.boost=1;emit('overload',{x:lamp.x});buzz(220);say('Overload!');return;
-  }
+  if(level>=1&&speed>9){throwOrb(c,speed);return}
   if(level===0){emit('fizzle',{x:lamp.x});return}
   if(level===1){burst(lamp.x,lamp.y,z,.6);lamp.flare=.5}
   else if(level===2){burst(lamp.x,lamp.y,z,.35);shockwave(lamp.x,lamp.y,z,.85,12,16);lamp.flare=1}
