@@ -67,9 +67,14 @@ The orb is a real light source. It lights the walls, floor and ceiling with inve
 
 The orb is a ball of white plasma. Turbulence boils across its surface, thin filaments crackle outward from it, and a faint flicker makes every shadow in the room shimmer. When a steel sphere drifts close, an arc jumps to it and gives it a small kick. A fast flick charges the plasma toward electric blue and makes the arcs more frequent.
 
-Rendering quality adapts to the device. Phones start on a lighter setting, and any device that struggles steps down on its own. Add `?q=high`, `?q=medium` or `?q=low` to the address to pin a setting, or `?gl` to force the WebGL 2 path.
+There are two modes, switched with the **HD / Lite** button at the top:
 
-420 hollow shells span roughly half a millimeter to one inch in diameter. A fixed 90 Hz physics step resolves sphere contacts and chamber boundaries. The shell mass model scales with surface area. Pointer sweeps use projected contacts so you can strike a sphere at any visible depth. Gravity, drag and dissipative collisions govern settling.
+- **HD** fills the chamber with 420 spheres, all at full detail with full shadows. Computers start here.
+- **Lite** keeps 210 spheres (all the big and medium ones), draws the smaller ones with fewer triangles, skips shadows from the tiniest specks, refreshes shadows every other frame, and renders at a lighter resolution. Phones start here.
+
+Anyone can switch, and the choice is remembered. Within either mode, quality also steps down on its own if a device struggles. If HD still can't keep up and you haven't picked a mode, it switches to Lite and says so. Add `?q=high`, `?q=medium` or `?q=low` to the address to pin a render setting, or `?gl` to force the WebGL 2 path.
+
+420 hollow shells (210 in Lite) span roughly half a millimeter to one inch in diameter. A fixed 90 Hz physics step resolves sphere contacts and chamber boundaries. The shell mass model scales with surface area. Pointer sweeps use projected contacts so you can strike a sphere at any visible depth. Gravity, drag and dissipative collisions govern settling.
 
 The Canvas 2D fallback's optical flare uses Kenney’s [Particle Pack](https://kenney.nl/assets/particle-pack), released under CC0. The original notice is included alongside the texture.
 

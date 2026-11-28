@@ -1,4 +1,4 @@
-import {balls,lamp,eye,fov,depth,setBounds,bounds,reset,step,sweep,attract,burst,repel,impacts,emit,shockwave,plow,heatUp,fx} from './physics.js';
+import {balls,lamp,eye,fov,depth,setBounds,bounds,reset,step,sweep,attract,burst,repel,impacts,emit,shockwave,plow,heatUp,fx,setCount} from './physics.js';
 import {createHands} from './hands.js';
 import {createAudio} from './audio.js';
 const audio=createAudio();
@@ -16,6 +16,14 @@ function resize(){
   canvas.width=Math.round(width*pixelRatio);canvas.height=Math.round(height*pixelRatio);
   setBounds(width/height);
 }
+// ---- HD or Lite ----
+// HD: 420 spheres at full detail. Lite: 210 spheres, lighter detail and shadows, for phones that need it.
+// Phones start in Lite and computers in HD; anyone can switch, and the choice is remembered.
+// A phone or tablet: touch is the main input and nothing can hover (no mouse or trackpad).
+const isPhone=navigator.userAgentData?.mobile??(matchMedia('(pointer: coarse)').matches&&matchMedia('(hover: none)').matches);
+let chosenMode=null;try{chosenMode=localStorage.getItem('umbra.mode')}catch{}
+let lite=chosenMode?chosenMode==='lite':isPhone;
+setCount(lite?210:420);
 resize();reset();addEventListener('resize',resize);
 // Open with the light in a clear gap of the opening arrangement, scaled to the screen width.
 const homeLamp=()=>{lamp.x=-1.75*Math.min(1,bounds().halfWidth/15.6);lamp.y=.25};homeLamp();
@@ -93,7 +101,7 @@ function frame(ms){
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
-import('./gpu.js').then(m=>m.startGPU($('stage'))).then(engine=>{gpu=engine;document.documentElement.dataset.renderer=engine.backend}).catch(error=>{console.info('Using the canvas renderer:',error.message);document.documentElement.dataset.renderer='Canvas'});
+import('./gpu.js').then(m=>m.startGPU($('stage'),{lite,onStruggle:()=>{if(!chosenMode&&!lite){setMode(true);say('Switched to Lite for smoother motion')}}})).then(engine=>{gpu=engine;document.documentElement.dataset.renderer=engine.backend}).catch(error=>{console.info('Using the canvas renderer:',error.message);document.documentElement.dataset.renderer='Canvas'});
 let last=null,activeTouch=null;
 function move(x,y,t,hit=true,tremor=0){
   // Keep the light a little way off the walls, floor and ceiling, where shadows would smear at grazing angles.
@@ -296,3 +304,13 @@ $('sound').onclick=()=>{audio.unlock();
   soundUI()};
 soundUI();
 
+
+function modeUI(){$('mode').textContent=lite?'Lite':'HD';$('mode').title=lite?'Lite: 210 spheres, lighter rendering. Click for HD.':'HD: 420 spheres, full detail. Click for Lite.';$('mode').dataset.mode=lite?'lite':'hd'}
+function setMode(l){
+  lite=l;setCount(lite?210:420);reset();homeLamp();
+  Object.assign(lamp,{size:1,z:HOME_Z,free:false,charge:0,over:0,tier:0,stun:0});last=null;acc=0;
+  gpu?.setMode(lite);modeUI();
+}
+$('mode').onclick=()=>{setMode(!lite);chosenMode=lite?'lite':'hd';try{localStorage.setItem('umbra.mode',chosenMode)}catch{}
+  say(lite?'Lite mode: 210 spheres, lighter rendering':'HD mode: 420 spheres, full detail')};
+modeUI();

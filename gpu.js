@@ -3,7 +3,7 @@
 import * as T from 'three/webgpu';
 import {pass,min,vec3,float,Fn,uniform,time,positionLocal,normalView,positionViewDirection,uv,mx_fractal_noise_float,abs,pow,mix,dot,length,max,clamp,instancedDynamicBufferAttribute} from 'three/tsl';
 import {bloom} from './vendor/addons/BloomNode.js';
-import {eye,balls,lamp,count,bounds,depth,waves,emit,heatUp} from './physics.js';
+import {eye,balls,lamp,MAX_BALLS,bounds,depth,waves,emit,heatUp} from './physics.js';
 import {brushedMap} from './optics.js';
 
 const FRONT=3, PANEL=3;
@@ -30,12 +30,16 @@ const TIERS={
   low:{ratio:1.1,shadow:512,env:64,envEvery:5,bloomRes:.5,glints:false}
 };
 const ORDER=['high','medium','low'];
-function pickTier(){
+// Lite always renders at the low tier; HD starts high (medium on modest CPUs) on any device, phones included.
+function pickTier(lite){
   const q=new URLSearchParams(location.search).get('q');
   if(TIERS[q])return q;
-  const phone=matchMedia('(pointer: coarse)').matches||Math.min(screen.width,screen.height)<700;
-  return phone?'low':(navigator.hardwareConcurrency||4)<=4?'medium':'high';
+  return lite?'low':(navigator.hardwareConcurrency||4)<=4?'medium':'high';
 }
+// Sphere detail by size group (matching how physics creates them: 10 big, 75 medium, the rest small).
+// HD draws every sphere at full detail. Lite trims the smaller ones, which look the same at their size.
+const GROUPS=[[0,10],[10,85],[85,MAX_BALLS]];
+const DETAIL={hd:[[48,32],[48,32],[48,32]],lite:[[48,32],[24,16],[12,8]]};
 
 // Concrete-like panels: soft mottling, fine grain and recessed seams on a three-unit grid.
 function panelTextures(seed,tone){
@@ -88,9 +92,9 @@ function streakSprite(){
   const tex=new T.CanvasTexture(c);tex.colorSpace=T.SRGBColorSpace;return tex;
 }
 
-export async function startGPU(container){
+export async function startGPU(container,{lite=false,onStruggle=null}={}){
   const locked=!!TIERS[new URLSearchParams(location.search).get('q')];
-  let tierName=pickTier(),tier=TIERS[tierName];
+  let tierName=pickTier(lite),tier=TIERS[tierName],shadowFrame=0,struggle=0;
   const renderer=new T.WebGPURenderer({antialias:true,powerPreference:'high-performance',forceWebGL:new URLSearchParams(location.search).has('gl')});
   await renderer.init();
   renderer.setPixelRatio(Math.min(devicePixelRatio,tier.ratio));
@@ -145,13 +149,22 @@ export async function startGPU(container){
   // The spheres.
   const finish=new T.CanvasTexture(brushedMap());finish.colorSpace=T.SRGBColorSpace;finish.anisotropy=8;
   // Steel that can hold charge: each sphere's heat colour glows through its own emissive channel.
-  const heatAttr=new T.InstancedBufferAttribute(new Float32Array(count*3),3);heatAttr.setUsage(T.DynamicDrawUsage);
-  const steel=new T.MeshStandardNodeMaterial({color:0xf2f4f7,map:finish,metalness:1,roughness:.045,envMapIntensity:1.6});
-  // Mostly at the rim, so a charged sphere still reads as polished steel glowing from within.
-  steel.emissiveNode=instancedDynamicBufferAttribute(heatAttr,'vec3').mul(pow(float(1).sub(abs(dot(normalView,positionViewDirection))),2.2).mul(1.5).add(.12));
-  const mesh=new T.InstancedMesh(new T.SphereGeometry(1,48,32),steel,count);
-  mesh.frustumCulled=false;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);mesh.castShadow=true;mesh.receiveShadow=true;
-  scene.add(mesh);
+  const groups=GROUPS.map(([a,b])=>{
+    const n=b-a,heat=new T.InstancedBufferAttribute(new Float32Array(n*3),3);heat.setUsage(T.DynamicDrawUsage);
+    const steel=new T.MeshStandardNodeMaterial({color:0xf2f4f7,map:finish,metalness:1,roughness:.045,envMapIntensity:1.6});
+    // Mostly at the rim, so a charged sphere still reads as polished steel glowing from within.
+    steel.emissiveNode=instancedDynamicBufferAttribute(heat,'vec3').mul(pow(float(1).sub(abs(dot(normalView,positionViewDirection))),2.2).mul(1.5).add(.12));
+    const mesh=new T.InstancedMesh(new T.SphereGeometry(1,48,32),steel,n);
+    mesh.frustumCulled=false;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);mesh.castShadow=true;mesh.receiveShadow=true;
+    scene.add(mesh);return {a,n,mesh,heat};
+  });
+  function setDetail(){
+    groups.forEach((g,i)=>{const [w,h]=DETAIL[lite?'lite':'hd'][i];
+      if(g.mesh.geometry.parameters.widthSegments!==w){g.mesh.geometry.dispose();g.mesh.geometry=new T.SphereGeometry(1,w,h)}
+      // In Lite the smallest specks don't cast shadows; at their size the shadows are barely visible.
+      g.mesh.castShadow=!(lite&&i===2)});
+  }
+  setDetail();
 
   // The orb: light, glowing body, soft halo and a faint lens streak, all at one point in space.
   const light=new T.PointLight(0xfff0d8,260,0,2);
@@ -317,13 +330,16 @@ export async function startGPU(container){
     // Step down gracefully if the device is struggling (skip tab-switch gaps).
     if(dt<250){if(dt>30)slow++;else slow=Math.max(0,slow-1)}
     if(!locked&&slow>90&&tierName!=='low'){slow=0;applyTier(ORDER[ORDER.indexOf(tierName)+1])}
+    // Still struggling at the lowest HD setting: offer the app a chance to switch to Lite.
+    if(!lite&&tierName==='low'&&dt<250){if(dt>30)struggle++;else struggle=Math.max(0,struggle-1);if(struggle>150&&onStruggle){struggle=0;onStruggle()}}
     if(w!==width||h!==height){w=width;h=height;renderer.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix()}
     fitRoom();
-    for(let i=0;i<balls.length;i++){const b=balls[i];size.setScalar(b.r);pos.set(b.x,b.y,b.z);rot.set(b.qx,b.qy,b.qz,b.qw);m.compose(pos,rot,size);mesh.setMatrixAt(i,m)}
-    mesh.instanceMatrix.needsUpdate=true;
-    const ha=heatAttr.array;
-    for(let i=0;i<balls.length;i++){const b=balls[i],g=Math.pow(Math.min(1,b.heat),1.5)*1.5;ha[i*3]=b.hr*g;ha[i*3+1]=b.hg*g;ha[i*3+2]=b.hb*g}
-    heatAttr.needsUpdate=true;
+    for(const g of groups){
+      const n=Math.max(0,Math.min(g.n,balls.length-g.a)),ha=g.heat.array;g.mesh.count=n;g.mesh.visible=n>0;
+      for(let j=0;j<n;j++){const b=balls[g.a+j];size.setScalar(b.r);pos.set(b.x,b.y,b.z);rot.set(b.qx,b.qy,b.qz,b.qw);m.compose(pos,rot,size);g.mesh.setMatrixAt(j,m);
+        const h=Math.pow(Math.min(1,b.heat),1.5)*1.5;ha[j*3]=b.hr*h;ha[j*3+1]=b.hg*h;ha[j*3+2]=b.hb*h}
+      g.mesh.instanceMatrix.needsUpdate=true;g.heat.needsUpdate=true;
+    }
 
     const boost=lamp.boost,charge=lamp.charge||0,over=lamp.over||0,stun=Math.min(1,lamp.stun||0),sz=lamp.size||1;
     // Overcharge makes the orb shudder.
@@ -355,11 +371,13 @@ export async function startGPU(container){
 
     // Reflections refresh every few frames; shadows are rendered once, for the main view only.
     if(frameNo++%tier.envEvery===0){envCam.position.set(0,0,0);envCam.update(renderer,envScene);envTarget.texture.needsPMREMUpdate=true}
-    light.shadow.needsUpdate=true;
+    // Lite refreshes shadows every other frame.
+    if(!lite||shadowFrame++%2===0)light.shadow.needsUpdate=true;
     post.render();
   }
   renderer.setSize(innerWidth,innerHeight,false);
   await renderer.compileAsync(scene,cam);
   render(innerWidth,innerHeight);container.append(renderer.domElement);
-  return {render,backend:renderer.backend.isWebGPUBackend?'WebGPU':'WebGL 2',quality:()=>tierName};
+  function setMode(isLite){lite=isLite;setDetail();struggle=0;if(!locked)applyTier(pickTier(lite))}
+  return {render,setMode,backend:renderer.backend.isWebGPUBackend?'WebGPU':'WebGL 2',quality:()=>tierName};
 }

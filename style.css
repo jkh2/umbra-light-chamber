@@ -19,3 +19,5 @@
 @media(max-width:650px){.controls #sound{min-width:0}.controls #sound span{display:none}}
 @media(max-width:480px){.controls .lbl{display:none}.controls #hands,.controls #gravity{padding:0 9px;gap:7px}}
 #sound[data-mode=plasma] .wave{display:none}#sound[data-mode=plasma] .bolt{display:inline}
+.mode-btn{height:34px;padding:0 13px;border-radius:999px;border:1px solid #ffffff26;background:linear-gradient(130deg,#222a31cc,#10151cd9);box-shadow:0 4px 20px #0003;backdrop-filter:blur(18px);font-size:.74rem;font-weight:640;letter-spacing:.14em;color:#dfe6ec}
+.mode-btn:hover{background:#44505d88}.mode-btn[data-mode=lite]{color:#a9dcca}

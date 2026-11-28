@@ -1,5 +1,8 @@
 // One simulation unit represents ten millimeters. Hollow shells have mass proportional to surface area.
-export const depth=8, eye=23, fov=2*Math.tan(Math.PI*22/180), count=420;
+export const depth=8, eye=23, fov=2*Math.tan(Math.PI*22/180), MAX_BALLS=420;
+// HD fills the chamber with 420 spheres; Lite keeps the first 210 (all the big and medium ones, fewer specks).
+export let count=MAX_BALLS;
+export function setCount(n){count=Math.max(1,Math.min(MAX_BALLS,n))}
 // Collisions since the last frame, for the sound: position, the sphere's radius, impact speed, floor or not.
 export const impacts=[];
 const hit=(b,speed,floor=false)=>{if(impacts.length<240)impacts.push({x:b.x,y:b.y,z:b.z,r:b.r,speed,floor})};
