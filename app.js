@@ -216,7 +216,7 @@ addEventListener('blur',()=>{keyCharge=false});
 
 // ---- Sound ----
 // The first tap or key press anywhere unlocks audio (browsers require it).
-// The button cycles Sound, Musical, Plasma only (no sphere clinks), Muted.
+// The button cycles Plasma only (the default: no sphere clinks), Sound, Musical, Muted.
 for(const ev of ['pointerdown','keydown','touchstart'])addEventListener(ev,()=>audio.unlock(),{passive:true});
 const soundMode=()=>!audio.on?'off':!audio.clinks?'plasma':audio.musical?'musical':'on';
 function soundUI(){
@@ -225,7 +225,7 @@ function soundUI(){
   $('soundLabel').textContent={on:'Sound',musical:'Musical',plasma:'Plasma only',off:'Muted'}[mode];
 }
 $('sound').onclick=()=>{audio.unlock();
-  const next={on:'musical',musical:'plasma',plasma:'off',off:'on'}[soundMode()];
+  const next={plasma:'on',on:'musical',musical:'off',off:'plasma'}[soundMode()];
   audio.setOn(next!=='off');audio.setClinks(next==='on'||next==='musical');audio.setMusical(next==='musical');
   say({on:'Sound on',musical:'Musical mode: collisions play a scale',plasma:'Plasma only: sphere clinks muted',off:'Sound off'}[next]);
   soundUI()};

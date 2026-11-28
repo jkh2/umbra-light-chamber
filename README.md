@@ -13,7 +13,7 @@ The room opens in zero gravity. Switch **Gravity** on and watch the spheres boun
 | Hold C | Gather the spheres around the light. Release to blast them outward. |
 | Scroll wheel | Expand or compress the light. |
 | V | Next light colour. |
-| **Sound** button or M | Cycle sound: on, musical, plasma only, off. |
+| **Sound** button or M | Cycle sound: plasma only (default), all sounds, musical, off. |
 | Arrow keys | Move the light with the keyboard. |
 | G | Toggle gravity. |
 | Space | Pause or resume the simulation. |
@@ -50,7 +50,7 @@ Every sound is generated live in the browser. There are no audio files. Sound st
 - **Gather and release.** Holding a fist builds a rising whine. Opening it releases a deep boom with a shimmering rush.
 - **A metallic room echo** puts every sound inside the steel chamber.
 
-The **Sound** button cycles through four modes. *Musical* snaps every collision to a pentatonic scale, so sweeping through the spheres plays a melody. *Plasma only* silences the sphere clinks but keeps the hum, crackle, arcs, charge and boom. *Muted* turns it all off. Your choice is remembered.
+The **Sound** button cycles through four modes. *Plasma only*, the default, plays the hum, crackle, arcs, charge and boom but not the sphere clinks. *Sound* adds the clinks. *Musical* snaps every clink to a pentatonic scale, so sweeping through the spheres plays a melody. *Muted* turns it all off. Your choice is remembered.
 
 ## Run locally
 

@@ -14,10 +14,11 @@ const COLOUR_TONE=[1,.82,.7,.9,1.1,1.25,1.35,1.15];
 
 export function createAudio(){
   // clinks: whether sphere collisions make sound (the plasma, arcs, charge and boom are separate).
-  let ctx=null,master,comp,dry,wet,verb,noiseBuf,voices=0,on=true,musical=false,clinks=true;
+  let ctx=null,master,comp,dry,wet,verb,noiseBuf,voices=0,on=true,musical=false,clinks=false;
   let hum=null,lastZaps=0,lastBooms=0,lastBoost=0;
-  try{const v=localStorage.getItem('umbra.sound');if(v){const o=JSON.parse(v);on=o.on??true;musical=!!o.musical;clinks=o.clinks??true}}catch{}
-  const save=()=>{try{localStorage.setItem('umbra.sound',JSON.stringify({on,musical,clinks}))}catch{}};
+  // Plasma only is the default. A new storage key means everyone starts there once; after that, their choice is kept.
+  try{const v=localStorage.getItem('umbra.sound.v2');if(v){const o=JSON.parse(v);on=o.on??true;musical=!!o.musical;clinks=!!o.clinks}}catch{}
+  const save=()=>{try{localStorage.setItem('umbra.sound.v2',JSON.stringify({on,musical,clinks}))}catch{}};
 
   function impulse(seconds=1.6){
     // A steel room: dense early reflections, a fast exponential tail and a faint metallic ring.
